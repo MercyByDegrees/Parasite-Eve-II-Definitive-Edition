@@ -268,9 +268,40 @@
     "backgrounds/99752c3fe3a30676.png": "b72a56fbd00792c9898bd4e550155231e8195a1ee13afc5ea09e09e1771beab3",
     "backgrounds/e6e42f280b5a645f.png": "47cbd008c81f83af3b85e7ad09e68bc9279ecb7475d46c2738cb140235369e28"
   },
+  "definitive-epilogue": {
+    "backgrounds/15520747fdb80a46.png": "d1f79728b11dfd965fa42c888f486a325557a0b477065eeeafc29fa1759f6a7a",
+    "backgrounds/1b5c56f689a0cfe9.png": "ed533aa7cf1c479ee6fb9b1a1d9e4ddab468732484143c4f315b77825159bf7f",
+    "backgrounds/2823e22b8703cab3.png": "f4dbddedff36c3e0e3498ae368040fe4a832862767ad2a41e802544a0bd79d2c",
+    "backgrounds/52897a38a7c3f63c.png": "6e85af0537ea9f31bab10df29d88cb193be85653a5621163ba98b1c7b0cc9c47",
+    "backgrounds/5d80a01aaddca4bb.png": "62a51664d5cb8a3e3fd4d1aa58461e926037561a5a764f312625b62d8c5acbe1",
+    "backgrounds/8f7f172c20f892b0.png": "5865af95c8e5bafd7abac9da2fecb164c78d85c3ddf45eabe8dd20f8e60a90c5",
+    "backgrounds/9c1e7e60b47726a9.png": "204bcb42b2da9792cc25d0482f3d9cd38499fbdcdbb3e926cb36ed61a416d89b"
+  },
   "definitive-loft": {
     "backgrounds/27ebd099420d2a99.png": "ae6c680f09c67a26fd040caad7bfa870ecb7ecac2d316d16ff2dc6708f661570",
     "backgrounds/367b5ae2130e76ab.png": "7d57e90901dd18c0c5b719617cf2dfd6cbdef426dfc061c643545625773ef79d"
+  },
+  "definitive-mist-continuity": {
+    "backgrounds/03dd40386b4ce781.png": "75e089768960eff509c36c7d23c9968c866659fa2901f91470b275625c28ba01",
+    "backgrounds/05a5ec4b3b4b7b10.png": "f18cdbc1c39cd39d211abcdad9382953f23d5a5613b3ff8445895addfc4466fb",
+    "backgrounds/0ecbe9643641494e.png": "9e40d01796ed9616ae9079a92979f5e09def163a71e4c74e15fbf6ca0c3bd9ae",
+    "backgrounds/147bd93eea044c61.png": "d4b20db1954fda7c23dc53162ccfb0791274d9ec2504981dedc07d83f8de3687",
+    "backgrounds/416facbd3eef2274.png": "d9d859a920a80547b0ca7307cd0bbcce713eeaeee56b4ea8a04b137300df112e",
+    "backgrounds/440c0219ac314f72.png": "943cc2c5f92ffcbe04766883b8cf193bd5c18c8db45e52185328eddbc7e13772",
+    "backgrounds/6f8ca072fd0a905f.png": "27efc3151eb78b5bf62a2365f342b95f1b91bfc00daecfb741ba1e31a457d26a",
+    "backgrounds/72240b6b0e38bde9.png": "b06ccab1125606d28b8154f40514642c66ff95ec9d49050acf0198974409d1ed",
+    "backgrounds/7838dedf9ed13a2f.png": "e9801f6a6849b3e81eb6f61df68c43eb06ee4b4e24696366d1e4744de56e5d47",
+    "backgrounds/7ee8f49333c8cdf2.png": "9a43b83bf84492a6a09b3a6fa22a79c1742e289db752626ea10e27abbb3eba9d",
+    "backgrounds/9634091161992649.png": "f28cde95548da1a196439e4c1afd7cea6c7b05ed3b88a69a4b08745c3de1ccb0",
+    "backgrounds/98100b83fcdf2a8c.png": "63a6063afefa5fc526d7f6307baba79c959c5494ff5ae2265423861d594c2c83",
+    "backgrounds/a274ceacc2aaf29d.png": "8100150781cdd221409d5e77775610946a8e6b750723095fd7cb0d2d2c7bd249",
+    "backgrounds/eb1554bbf885ced5.png": "2b38ead3844336b91f934f1bdeeea8ac21b56b2b162b8835b281019f10c5355f",
+    "backgrounds/f770d75972198a6d.png": "baf01a5cbeb9e171057af89edcd24378816cace5b45eb1d55e642b86e3ef99f9",
+    "backgrounds/f908e80a9467199a.png": "6179c6ee67466a314c7fb3850795d3f040ecce335bbb527ea15d7a51c44e0d45",
+    "textures/1a3f747a9eaacaed-6f18e1f7ee581586.png": "47e6cc6a0f42c559560821bb07079b990eba7c4bcdf316568658998d102979cc",
+    "textures/495b6ef1c12e3f75-848210c3a2c94e45.png": "361107acea30a720b151bb98c488c48178c51a6e44e3ea26673a9a8cd57b8879",
+    "textures/b7d5e942205f6472-bc7d1045131647bd.png": "0a0231817c004e6590d764e3c5a91a419c9ede2f5a8d324528cd8775359ac981",
+    "textures/f03bcd1e89c2a495-f20228ed53b136ad.png": "9090ff3d4db4a138b7f5aac31d9a7b395df361b13bfa67c39020962a113defa9"
   },
   "definitive-saloon": {
     "backgrounds/0c8b05237bee89e4.png": "b3da0cfd1afd0c54042dd01bb9b90d0e03b72e78be1772767854b063194f82c2",

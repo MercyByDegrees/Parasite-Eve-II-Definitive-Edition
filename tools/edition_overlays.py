@@ -20,6 +20,11 @@ def collect(home):
             raise SystemExit(f"Missing overlay: {name}")
         if (package / "mod.toml").read_bytes() != manifest.read_bytes():
             raise SystemExit(f"Manifest differs: {name}")
+        hints = manifest.with_name("prefetch.tsv")
+        if hints.is_file():
+            installed = package / hints.name
+            if not installed.is_file() or installed.read_text(encoding="utf-8") != hints.read_text(encoding="utf-8"):
+                raise SystemExit(f"Preload list missing or different: {name}")
         entries = {}
         for path in sorted(package.rglob("*.png")):
             key = path.relative_to(package).as_posix()

@@ -91,7 +91,7 @@ The optional build icon goes in `local/icon.png`. The launcher reads `launcher/n
 <details>
 <summary><strong>Check local content</strong></summary>
 
-The [package manifests](edition/packages) and [checksum inventory](edition/overlays.json) track eight Definitive Edition overlays covering Dryfield, Akropolis, the Shelter and Neo Ark. To verify a local installation, run the following with your own test folder.
+The [package manifests](edition/packages) and [checksum inventory](edition/overlays.json) track ten Definitive Edition overlays covering MIST, Akropolis, Dryfield, the Shelter, Neo Ark and the epilogue. To verify a local installation, run the following with your own test folder.
 
 ```powershell
 python tools/edition_overlays.py 'D:\Games\PE2DE Test'
