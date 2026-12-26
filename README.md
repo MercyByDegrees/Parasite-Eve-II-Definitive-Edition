@@ -21,6 +21,19 @@ Aya’s story, the original combat, puzzles and single-player progression guide 
 - **HD artwork and menus.** The renderer supports replacement backgrounds, foregrounds, character and creature textures, and movies. We’ve also worked on redrawn maps, key item renders, Parasite Energy icons and HUD elements.
 - **Controls and launcher.** Native DualSense support and a choice of two launcher themes, **Nocturne** and **Afterimage**. The launcher falls back to text when the cover art is absent.
 
+### Discord Rich Presence
+
+Friends can see where Aya is, how long you’ve been playing, and whether you’re on Normal, Replay, Bounty, Scavenger or Nightmare. The card shows the current room where available, plus current and maximum HP and MP.
+
+The heart turns yellow at half health and red at a quarter. Hover over the heart to see Aya’s condition or the game art to see your EXP and BP. Returning to the main menu clears the room and stats.
+
+Rich Presence is on by default. To turn it off, uncheck **Show the game on Discord** in the launcher.
+
+<p align="center">
+  <img src="docs/discord-rich-presence.png" width="520" alt="Discord showing Aya in the Shelter’s B1 Pod Access Tunnel on Normal with 143/155 HP and 101/113 MP"><br>
+  <em>Captured in an earlier build under the name Parasite Eve II PC.</em>
+</p>
+
 ## Before and after
 
 Our background work starts with **PE2 Reforged**. We check each HD view against the PlayStation original, then follow Aya through the adjacent camera angles. The original tells us where a door leads or when a gate should open. For details like lettering or a shop sign, we often keep the clearest HD interpretation and carry it across the other shots.

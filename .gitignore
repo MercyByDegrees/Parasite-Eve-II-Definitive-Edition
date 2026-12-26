@@ -87,6 +87,7 @@ pe2.log
 !/crates/pe2-host/res/launcher_logo.webp
 # Reviewed README artwork only (bytes checked by tools/check_no_game_data.py)
 !/docs/after-midnight.png
+!/docs/discord-rich-presence.png
 !/docs/comparisons/akropolis-cafe-after.png
 !/docs/comparisons/akropolis-cafe-before.png
 !/docs/comparisons/akropolis-east-hall-after.png
