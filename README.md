@@ -94,7 +94,7 @@ Run `python tools/install_hooks.py` once per clone to enable the game-data check
 
 </details>
 
-The optional [saloon voice experiment](https://github.com/MercyByDegrees/PE2DE/tree/experimental/saloon-voices) lives on a separate branch. It contains no audio.
+The optional [saloon voice experiment](https://github.com/MercyByDegrees/Parasite-Eve-II-Definitive-Edition/tree/experimental/saloon-voices) lives on a separate branch. It contains no audio.
 
 ## Credits
 
