@@ -1,4 +1,4 @@
-# Parasite Eve II Definitive Edition
+# Parasite Eve II: Definitive Edition
 
 **PE2DE** is an unofficial Windows project based on PE2PC. It runs from the player's own US Parasite Eve II discs. This repository contains source and build metadata. The HD packs, game data, save files and recordings stay outside Git.
 

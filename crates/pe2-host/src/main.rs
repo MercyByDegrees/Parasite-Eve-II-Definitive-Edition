@@ -27,6 +27,8 @@ mod xinput;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+const TITLE: &str = "Parasite Eve II: Definitive Edition";
+
 mod ffi {
     unsafe extern "C" {
         pub fn pc_boot_load(exe: *const u8, size: usize) -> i32;

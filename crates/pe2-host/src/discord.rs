@@ -4,13 +4,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use discord_rich_presence::activity::{Activity, Assets, Timestamps};
 use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 
+use crate::TITLE;
+
 /// The PE2PC application on Discord's developer portal (its name is the
 /// "Playing" line, its art assets the pictures).
 const APPLICATION_ID: &str = "1565134006784364666";
 
 /// How often the state is looked at, and Discord tried again when absent.
 const POLL: Duration = Duration::from_secs(5);
-const TITLE: &str = "Parasite Eve II PC";
 const ART: &str =
     "https://media.retroachievements.org/Images/112210.png";
 const ICONS: &str =
@@ -158,7 +159,7 @@ fn place(pt: bool, stage: i32, area: i32) -> (&'static str, Option<&'static str>
         (4, 1..=8) => ("Mine", "Mina"),
         (4, _) | (5, 1..=6 | 22..=25 | 28) => ("Shelter", "Abrigo"),
         (5, _) => ("Neo Ark", "Neo Ark"),
-        _ => ("Parasite Eve II", "Parasite Eve II"),
+        _ => (TITLE, TITLE),
     };
     let day = if stage == 3 { 2 } else { stage };
     let room = ROOMS.iter().find(|r| r.0 == day && r.1 == area).map(|r| if pt { r.3 } else { r.2 });

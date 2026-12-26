@@ -128,7 +128,7 @@ impl ApplicationHandler for App {
         let icon = crate::icon::rgba()
             .and_then(|(px, side)| winit::window::Icon::from_rgba(px, side, side).ok());
         let attrs = Window::default_attributes()
-            .with_title(std::env::var("PE2_WINDOW_TITLE").unwrap_or_else(|_| "Parasite Eve II".into()))
+            .with_title(std::env::var("PE2_WINDOW_TITLE").unwrap_or_else(|_| crate::TITLE.into()))
             .with_window_icon(icon.clone())
             .with_taskbar_icon(icon)
             .with_inner_size(window_size())
@@ -344,7 +344,7 @@ impl App {
             })
             .unwrap_or(std::ptr::null_mut());
         let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-        let (text, caption) = (wide("Quit Parasite Eve II?"), wide("Parasite Eve II"));
+        let (text, caption) = (wide(&format!("Quit {}?", crate::TITLE)), wide(crate::TITLE));
         // SAFETY: valid NUL-terminated strings and this thread's own window.
         let answer = unsafe {
             MessageBoxW(
@@ -359,7 +359,7 @@ impl App {
         answer == IDOK
     }
 
-    /// "Parasite Eve II — 30 fps — 1280×960 — Vulkan": frames the game drew
+    /// "Parasite Eve II: Definitive Edition — 30 fps — 1280×960 — Vulkan": frames the game drew
     /// in the last second, the picture's size and the renderer.
     fn update_title(&mut self, now: Instant) {
         let frames = gpu::FRAMES.load(Ordering::Relaxed);
@@ -371,15 +371,16 @@ impl App {
         if std::env::var_os("PE2_WINDOW_TITLE").is_some() {
             return;
         }
+        let title = crate::TITLE;
         let (w, h) = gpu::picture_size();
         let renderer =
             crate::gfx::get().map_or_else(String::new, |gfx| format!("{:?}", gfx.adapter.get_info().backend));
         if crate::runtime::irq::PAUSED.load(Ordering::SeqCst) {
-            window.set_title(&format!("Parasite Eve II — Paused (P) — {w}×{h} — {renderer}"));
+            window.set_title(&format!("{title} — Paused (P) — {w}×{h} — {renderer}"));
         } else {
             let aya = if crate::runtime::gpu::aya_enabled() { "HD" } else { "Original" };
             let lamps=if crate::lighting::enabled() {"Soft"} else {"Original"};
-            window.set_title(&format!("Parasite Eve II — {fps:.0} fps — {w}×{h} — {renderer} — Cast + maps: {aya} (F6) — Lamps: {lamps} (F7)"));
+            window.set_title(&format!("{title} — {fps:.0} fps — {w}×{h} — {renderer} — Cast + maps: {aya} (F6) — Lamps: {lamps} (F7)"));
         }
     }
 }
