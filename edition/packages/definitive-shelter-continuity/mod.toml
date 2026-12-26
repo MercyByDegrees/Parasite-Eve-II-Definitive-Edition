@@ -1,0 +1,5 @@
+name = "Definitive Edition - Shelter Continuity"
+version = "0.1.0"
+description = "Matching signage, doors, control panels and machinery across Shelter and Neo Ark camera angles. Use with the Reforged background, foreground and scene layers."
+priority = 50
+enabled = true

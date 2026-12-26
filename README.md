@@ -25,7 +25,7 @@ Aya’s story, the original combat, puzzles and single-player progression guide 
 
 Our background work starts with **PE2 Reforged**. We check each HD view against the PlayStation original, then follow Aya through the adjacent camera angles. The original tells us where a door leads or when a gate should open. For details like lettering or a shop sign, we often keep the clearest HD interpretation and carry it across the other shots.
 
-Each pair shows the same part of the same camera view, before and after our edits.
+Each background pair shows the same part of the same camera view, before and after our edits.
 
 ### Dryfield
 
@@ -55,6 +55,15 @@ Each pair shows the same part of the same camera view, before and after our edit
 | :---: | :---: |
 | ![A plate of pastries captioned DOOR](docs/comparisons/akropolis-cafe-before.png) | ![The café menu photo with the correct BAGELS caption](docs/comparisons/akropolis-cafe-after.png) |
 
+### Aya Brea
+
+**Face and outfit** · The top row shows details from Aya’s face and jacket texture sheets. Look for the strands of hair above her eyes and the stitching around the pocket. We captured the bottom row from the same Dryfield motel save with the camera and HD background unchanged.
+
+| Before · Original textures | After · Definitive Edition |
+| :---: | :---: |
+| ![Original texture details of Aya’s eyes, bangs and jacket pocket](docs/comparisons/aya-sheets-before.png) | ![Individual strands of hair, eyelashes and seams on the blue jacket](docs/comparisons/aya-sheets-after.png) |
+| ![Aya’s original model facing the camera in the Dryfield motel](docs/comparisons/aya-game-before.png) | ![Aya in the same motel room with sharper hair, eyes, jacket and belt](docs/comparisons/aya-game-after.png) |
+
 ## Build on Windows
 
 You’ll need Python 3.10+, LLVM 18+ with Clang and the LLVM binary tools, Visual Studio Build Tools with x86 libraries, and stable Rust. Run these commands from the repository root in PowerShell.
@@ -82,7 +91,7 @@ The optional build icon goes in `local/icon.png`. The launcher reads `launcher/n
 <details>
 <summary><strong>Check local content</strong></summary>
 
-The [package manifests](edition/packages) and [checksum inventory](edition/overlays.json) track seven Definitive Edition overlays for Dryfield and Akropolis. To verify a local installation, run the following with your own test folder.
+The [package manifests](edition/packages) and [checksum inventory](edition/overlays.json) track eight Definitive Edition overlays covering Dryfield, Akropolis, the Shelter and Neo Ark. To verify a local installation, run the following with your own test folder.
 
 ```powershell
 python tools/edition_overlays.py 'D:\Games\PE2DE Test'
