@@ -1,0 +1,5 @@
+name = "Definitive Edition - Dryfield Saloon"
+version = "0.1.0"
+description = "G & R Saloon exterior sightlines, fixtures and matching foregrounds. Use with Reforged Backgrounds and Foregrounds."
+priority = 40
+enabled = true

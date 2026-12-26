@@ -1,0 +1,5 @@
+﻿name = "Definitive Edition - Akropolis Continuity"
+version = "0.1.0"
+description = "Shared signage, architecture and fixtures across Akropolis camera angles. Use with the Reforged background, foreground and scene layers."
+priority = 50
+enabled = true

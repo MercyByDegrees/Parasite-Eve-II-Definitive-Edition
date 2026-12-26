@@ -1,0 +1,92 @@
+# Build outputs
+/target/
+/build/
+
+# Game data. Nothing derived from the discs may ever be committed:
+# disc images, extracted files, generated asset includes, saves.
+/rom/
+/assets/
+/disc/
+*.bin
+*.cue
+*.iso
+*.img
+*.chd
+*.pe2pkg
+*.pe2img
+*.pe2clut
+*.str
+*.xa
+*.mcd
+*.mcr
+
+# Local configuration (paths to the user's discs, etc.)
+/pe2.toml
+/local/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+
+# Debug dumps (contain game data)
+pe2-gpudump.txt
+pe2-vram*.png
+pe2-*-trace.txt
+
+# Game log written when started from the launcher without a console
+pe2.log
+
+# Release packages (tools/release.py)
+/dist/
+
+# PE2DE local installation, content, build inputs and diagnostics
+/game/
+/launcher/
+/maps/
+/ui/
+/cast/
+/mods/
+/voices/
+/memcards/
+/saves/
+/dumps/
+/screenshots/
+/cache/
+/crates/asset4-map.txt
+/launcher-theme.txt
+/lighting.txt
+/tank-run.txt
+/portable.txt
+*.sav
+*.exe
+*.dll
+*.pdb
+*.lib
+*.log
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.mp4
+*.webm
+*.pe2p
+*.zip
+*.7z
+*.rar
+*.png
+*.jpg
+*.jpeg
+*.webp
+!/crates/pe2-host/res/icon.png
+!/crates/pe2-host/res/launcher_bg.webp
+!/crates/pe2-host/res/launcher_logo.webp
+.env
+.env.*
+*.key
+*.pem
+*.pfx

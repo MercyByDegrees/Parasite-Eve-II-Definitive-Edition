@@ -1,0 +1,5 @@
+name = "Definitive Edition - Dryfield Balcony"
+version = "0.1.0"
+description = "Matched upper doors, courtyard window, ice chest and room 04 details for the two intact night views."
+priority = 40
+enabled = true

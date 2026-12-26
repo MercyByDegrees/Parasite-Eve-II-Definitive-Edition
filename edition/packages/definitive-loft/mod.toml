@@ -1,0 +1,5 @@
+name = "Definitive Edition - Dryfield Loft"
+version = "0.1.0"
+description = "Rear shutter continuity for the two night views, before and after the skylight breaks."
+priority = 40
+enabled = true
