@@ -1,0 +1,5 @@
+name = "Definitive Edition - Inventory"
+version = "0.1.0"
+description = "Regular item previews adapted from PE2 Reforged and checked against the original US discs. Uses the existing GPS preview."
+priority = 50
+enabled = true
