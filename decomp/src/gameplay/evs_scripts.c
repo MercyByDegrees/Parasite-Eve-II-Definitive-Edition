@@ -365,6 +365,12 @@ static void _evsExecuteInterpreterTask(Task* task)
         work->command            = skipTarget;
         gCapSuppressViewChanges  = CAP_SEQUENCE_VIEW_CHANGES_SUPPRESSED;
         gGameSession->evtSkipped = 1;
+#ifdef PC_PORT
+        {
+            extern void pc_voice_stop(void);
+            pc_voice_stop();
+        }
+#endif
         if (_gEvsSkipKeepsSound != 0) {
             return;
         }

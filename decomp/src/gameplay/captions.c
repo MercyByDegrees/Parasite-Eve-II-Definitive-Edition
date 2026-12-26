@@ -25,6 +25,12 @@
 #include "main/task.h"
 #include "main/text.h"
 
+#ifdef PC_PORT
+extern void pc_voice_begin(const CapFile* file, const CapSequenceRecord* record);
+extern int pc_voice_hold(void);
+extern void pc_voice_stop(void);
+#endif
+
 /* Define BSS before API headers to preserve first-declaration order. */
 u8 gCapSuppressViewChanges;
 
@@ -450,6 +456,12 @@ void capUpdatePlaybackTask(Task* task)
             if (gCapSelectedSequence[(s16)gCapRecordIndex].control.packed & CAP_SEQUENCE_TIMING_MASK) {
                 if (gCapDisplayFramesRemaining != 0) {
                     _capDrawTextStream(gCapSelectedSequence[(s16)gCapRecordIndex].textRef.text, CAP_PLAYBACK_UNUSED_TEXT_DRAW_ARG, 1, gCapSelectedSequence[(s16)gCapRecordIndex].control.text.title | ((gCapSelectedSequence[(s16)gCapRecordIndex].control.text.flags & (CAP_SEQUENCE_LEFT_ALIGN | CAP_SEQUENCE_TITLE_BANK)) << CAP_TEXT_TITLE_FLAGS_SHIFT));
+#ifdef PC_PORT
+                    // Keep drawing the last visible frame. Leave pauses and EVS cue gates alone.
+                    if (gCapDisplayFramesRemaining == 1 && !gGameSession->evtSkipped && pc_voice_hold()) {
+                        return;
+                    }
+#endif
                     gCapDisplayFramesRemaining = (u16)gCapDisplayFramesRemaining - 1;
                     return;
                 }
@@ -556,6 +568,11 @@ void capUpdatePlaybackTask(Task* task)
                     gCapPauseFramesRemaining = recordPauseFrames - (u16)gCapSceneSyncAdjustmentFrames;
                 }
                 gCapSceneSyncAdjustmentFrames = 0;
+#ifdef PC_PORT
+                if (gCapDisplayFramesRemaining > 0 && !gGameSession->evtSkipped) {
+                    pc_voice_begin(gCapFile, &gCapSelectedSequence[(s16)gCapRecordIndex]);
+                }
+#endif
                 return;
             }
 #ifdef PC_PORT
@@ -1074,6 +1091,9 @@ static void _capFinishPlayback(Task* task)
             gEvsSelectedSceneKey->subId);
         func_807244CC(sceneFilename);
     }
+#ifdef PC_PORT
+    pc_voice_stop();
+#endif
     gCapSelectedSequence = NULL;
     gCapPlaybackStarted  = CAP_PLAYBACK_INACTIVE;
     gCapControlFlags     = CAP_CONTROL_FLAGS_NONE;
@@ -1377,6 +1397,9 @@ void capReset(void)
     };
 
     // Release the selection before restoring the bundle's default CAP resource.
+#ifdef PC_PORT
+    pc_voice_stop();
+#endif
     gCapSelectedSequence     = NULL;
     gCapConfirmedChoiceIndex = 0;
     gCapPlaybackStarted      = CAP_PLAYBACK_NOT_STARTED;
@@ -1512,6 +1535,9 @@ void capDelayedTextureMessageTask(Task* task)
 /// Caret delay counts eligible draw calls; choice lockout counts visible-choice frames.
 static void _capAdvanceRecord(void)
 {
+#ifdef PC_PORT
+    pc_voice_stop();
+#endif
     enum { CAP_CONTINUE_CARET_DELAY_CALLS = 30 };
 
     gCapRecordIndex++;

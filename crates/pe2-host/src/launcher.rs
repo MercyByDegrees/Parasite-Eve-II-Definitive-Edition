@@ -467,6 +467,7 @@ struct Settings {
     mods_enabled: bool,
     /// [audio] volume, 0-100 in steps of 10.
     volume: i64,
+    cutscene_voices: bool,
     fullscreen: bool,
     hide_cursor: bool,
     /// Empty: the default card in memcards/ in the folder of the player's
@@ -538,6 +539,7 @@ impl Settings {
                 .map_or_else(|| "auto".to_string(), |(w, h)| format!("{w}x{h}")),
             mods_enabled: flag("mods", "enabled", true),
             volume: get("audio", "volume").and_then(|v| v.as_integer()).unwrap_or(100).clamp(0, 100) / 10 * 10,
+            cutscene_voices: flag("audio", "cutscene_voices", false),
             fullscreen: flag("video", "fullscreen", false),
             hide_cursor: flag("video", "hide_cursor", true),
             card: text("memcard", "slot1"),
@@ -617,6 +619,7 @@ impl Settings {
             doc["audio"] = toml_edit::table();
         }
         doc["audio"]["volume"] = value(self.volume);
+        doc["audio"]["cutscene_voices"] = value(self.cutscene_voices);
         doc["video"]["fullscreen"] = value(self.fullscreen);
         doc["video"]["hide_cursor"] = value(self.hide_cursor);
         doc["input"]["controller"] = value(if self.controller.is_empty() { "auto" } else { self.controller.as_str() });
@@ -1469,6 +1472,8 @@ impl Launcher {
                 card(ui, lang.t("Sound", "Som"), |ui| {
                     let volumes: Vec<(i64, String)> = (0..=10).map(|v| (v * 10, format!("{}%", v * 10))).collect();
                     self.focus.choice(ui, lang.t("Volume", "Volume"), &mut self.edit.volume, &volumes, true);
+                    self.focus.checkbox(ui, &mut self.edit.cutscene_voices,
+                        lang.t("Cutscene voices", "Vozes nas cenas"), true);
                 });
                 ui.add_space(12.0);
                 card(ui, lang.t("Data folder", "Pasta de dados"), |ui| {
@@ -2464,6 +2469,7 @@ mod tests {
         s.trigger_press = 45;
         s.stick_walk = 20;
         s.volume = 40;
+        s.cutscene_voices = true;
         s.gameplay[1] = true; // fast_doors
         s.keys[4] = "KeyJ".into(); // cross
         s.pads[8] = "Mode".into(); // start
@@ -2492,6 +2498,7 @@ mod tests {
         assert_eq!(config.input.trigger_press, Some(45));
         assert_eq!((config.input.stick_walk, config.input.stick_run), (Some(20), Some(0)));
         assert_eq!(config.audio.volume, Some(40));
+        assert_eq!(config.audio.cutscene_voices, Some(true));
         assert_eq!(config.gameplay.fast_doors, Some(true));
         assert_eq!(config.gameplay.save_anywhere, Some(false));
         assert_eq!(config.input.keyboard.get("cross").map(String::as_str), Some("KeyJ"));

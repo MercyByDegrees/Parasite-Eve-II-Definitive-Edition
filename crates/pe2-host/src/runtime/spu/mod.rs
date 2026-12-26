@@ -84,6 +84,7 @@ fn render(out: &mut Vec<(i16, i16)>, frames: usize) {
     if irq {
         raise_irq();
     }
+    crate::voices::mix(out);
     record(out);
 }
 
@@ -160,6 +161,10 @@ unsafe impl Send for Output {}
 unsafe impl Sync for Output {}
 
 static OUTPUT: OnceLock<Option<Output>> = OnceLock::new();
+
+pub fn has_output() -> bool {
+    OUTPUT.get().is_some_and(Option::is_some)
+}
 
 /// Set when the SPU is run by hand (the extract renders songs with it),
 /// never by the audio device.

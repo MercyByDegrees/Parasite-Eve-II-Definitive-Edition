@@ -161,6 +161,10 @@ original = 'HD fonts'
 text = 'Polices HD'
 
 [[string]]
+original = 'Cutscene voices'
+text = 'Voix des scènes'
+
+[[string]]
 original = 'Volume'
 text = 'Volume'
 

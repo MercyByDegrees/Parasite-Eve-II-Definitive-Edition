@@ -578,7 +578,8 @@ pub extern "C" fn pc_cap_translate(file: *mut u8) -> *mut u8 {
     // Not interrupted while holding the log, a lock or the heap.
     let _g = crate::runtime::irq::guard();
     let own_font = super::capfont::active();
-    if (translations().is_empty() && !own_font) || file.is_null() {
+    let plain = translations().is_empty() && !own_font;
+    if (plain && !crate::voices::installed()) || file.is_null() {
         return file;
     }
     let read = |at: usize| {
@@ -594,7 +595,10 @@ pub extern "C" fn pc_cap_translate(file: *mut u8) -> *mut u8 {
     if glyphs as i32 <= 0 || glyphs as usize >= file as usize {
         return live.get(&(file as usize)).map_or(file, |l| l.copy.as_ptr() as *mut u8);
     }
-    live.remove(&(file as usize));
+    if let Some(old) = live.remove(&(file as usize)) {
+        crate::voices::forget(old.copy.as_ptr().cast());
+    }
+    crate::voices::forget(file);
     let commands = read(16) as usize;
     let len = commands + 4 + read(commands) as usize * 4;
     if len > 1 << 20 {
@@ -604,6 +608,10 @@ pub extern "C" fn pc_cap_translate(file: *mut u8) -> *mut u8 {
     let bytes = unsafe { std::slice::from_raw_parts(file, len) };
     let Some(cap) = Cap::new(bytes) else { return file };
     let hash = cap.hash();
+    crate::voices::register(file, hash);
+    if plain {
+        return file;
+    }
     let translation = translations().get(&hash);
     let trace = |why: &str| {
         if crate::runtime::trace("text") {
@@ -649,6 +657,7 @@ pub extern "C" fn pc_cap_translate(file: *mut u8) -> *mut u8 {
     trace(&format!("a copy with {} glyph rows", translated.rows));
     let copy: Box<[u32]> = translated.words.clone().into_boxed_slice();
     let ptr = copy.as_ptr() as *mut u8;
+    crate::voices::register(ptr, hash);
     live.insert(file as usize, Live { translated, copy });
     ptr
 }

@@ -167,6 +167,7 @@ pub struct Video {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Audio {
+    pub cutscene_voices: Option<bool>,
     /// The sound's volume, 0 to 100 percent (default 100).
     pub volume: Option<u32>,
 }

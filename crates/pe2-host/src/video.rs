@@ -253,7 +253,9 @@ impl ApplicationHandler for App {
             && w.is_visible() == Some(false)
         {
             if self.hardware.as_mut().is_some_and(|hw| hw.present()) {
-                w.set_visible(true);
+                if !(scripted() && std::env::var_os("PE2_SCRIPT_HIDDEN").is_some()) {
+                    w.set_visible(true);
+                }
             }
             return;
         }

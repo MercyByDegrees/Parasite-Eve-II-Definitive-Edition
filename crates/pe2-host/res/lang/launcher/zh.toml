@@ -74,6 +74,7 @@
 "Ask before quitting the game" = "退出游戏前弹窗确认"
 "Show the game on Discord" = "在 Discord 显示游戏状态"
 "Sound" = "音频"
+"Cutscene voices" = "过场配音"
 "Volume" = "音量"
 "Data folder" = "数据文件夹"
 "Settings, memory cards, screenshots, mods and what the extract saves." = "存放配置文件、记忆卡、截图、模组及解包导出的数据。"

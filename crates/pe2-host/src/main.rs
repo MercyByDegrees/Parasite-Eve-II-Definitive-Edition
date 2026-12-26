@@ -22,6 +22,7 @@ mod runtime;
 mod settings;
 mod splash;
 mod video;
+mod voices;
 mod xinput;
 
 use std::path::PathBuf;
@@ -536,6 +537,7 @@ fn main() -> ExitCode {
     eprintln!("pe2: game data: {exe_name} from disc 1 ({} KB), loaded into PlayStation memory", exe.len() / 1024);
     eprintln!("pe2: game code: native, starting the game");
     mods::start(&images);
+    voices::load();
     runtime::replay::start();
     runtime::start(discs);
     video::start();
