@@ -1020,7 +1020,7 @@ impl Launcher {
             ui.painter().text(
                 pos2(x, full.top() + full.height() * 0.21),
                 Align2::CENTER_CENTER,
-                "Parasite Eve II\nDefinitive Edition",
+                "Parasite Eve II:\nDefinitive Edition",
                 FontId::proportional(32.),
                 ink,
             );
@@ -2387,7 +2387,7 @@ fn set_style(ctx: &egui::Context, theme: Theme) {
 /// Runs the launcher until it is closed.
 pub fn run() -> ExitCode {
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("Parasite Eve II Definitive Edition")
+        .with_title(crate::TITLE)
         .with_inner_size(WINDOW)
         .with_resizable(false)
         .with_maximize_button(false);
