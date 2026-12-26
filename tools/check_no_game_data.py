@@ -11,6 +11,7 @@ Usage:
 """
 
 import argparse
+import hashlib
 import subprocess
 import sys
 from pathlib import Path
@@ -27,6 +28,17 @@ UPSTREAM_ART = {
     "crates/pe2-host/res/icon.png",
     "crates/pe2-host/res/launcher_bg.webp",
     "crates/pe2-host/res/launcher_logo.webp",
+}
+# Only the reviewed README detail crops. Full backgrounds and captures stay local.
+README_CROPS = {
+    "docs/comparisons/akropolis-cafe-after.png": "1259c0172304534a55384fff1b19e6930379346f16dd37d8515cb49bbba73215",
+    "docs/comparisons/akropolis-cafe-before.png": "218a0be7849f2f39a1f317de6d11d54e30fdcd571f26e003542b5316ca35937f",
+    "docs/comparisons/akropolis-east-hall-after.png": "b304a1cb857d70dee5e19c68e6e43e63dabdd1589610d04e9c5fea28ce26fcd2",
+    "docs/comparisons/akropolis-east-hall-before.png": "3ca70000499cc90c08ae65445189d7ecde9bf14ae066e68b1c9ddf25661d9304",
+    "docs/comparisons/dryfield-cellar-after.png": "3482dd03927a60abab45c99f5e50b308fab6f71ac31ce75e716416f332d089e6",
+    "docs/comparisons/dryfield-cellar-before.png": "bddbc5a0c61b4bb6ab847fc4230e0a82626e6bf37fcdd15c3b6e29ea6ef347ea",
+    "docs/comparisons/dryfield-sacred-mesa-after.png": "a9946f87347c23dcdefbe9a699d8011421c4349a485f0be67226547b761cd78e",
+    "docs/comparisons/dryfield-sacred-mesa-before.png": "32fac1d4a2ee692d466acd78051be5c36c03816a0e4baee8aa2eebed34cc2b0b",
 }
 FORBIDDEN_SUFFIXES = {
     ".wav", ".mp3", ".mp4", ".ogg", ".flac", ".webm", ".pe2p", ".sav",
@@ -70,25 +82,29 @@ def is_binary(data: bytes) -> bool:
     return b"\x00" in data[:8192]
 
 
-def check(path: str) -> list[str]:
+def check(path: str, *, staged: bool = False) -> list[str]:
     problems = []
     lower = path.lower()
     if lower.startswith(FORBIDDEN_DIRS):
         problems.append("lives in a directory reserved for game data / build output")
-    if Path(lower).suffix in FORBIDDEN_SUFFIXES and path not in UPSTREAM_ART:
-        problems.append(f"has a game-data extension ({Path(lower).suffix})")
-
     full = ROOT / path
-    if not full.is_file():
-        return problems
-    data = full.read_bytes()
+    if staged:
+        data = subprocess.check_output(["git", "show", f":{path}"], cwd=ROOT)
+    elif full.is_file():
+        data = full.read_bytes()
+    else:
+        data = b""
+
+    approved_crop = path in README_CROPS and hashlib.sha256(data).hexdigest() == README_CROPS[path]
+    if Path(lower).suffix in FORBIDDEN_SUFFIXES and path not in UPSTREAM_ART and not approved_crop:
+        problems.append(f"has a game-data extension ({Path(lower).suffix})")
     # Signatures only count in binary files: source code may name them (the
     # boot code checks for the "PS-X EXE" magic, for example).
     if is_binary(data):
         for sig, what in SIGNATURES.items():
             if sig in data:
                 problems.append(f"contains a {what} signature")
-    if is_binary(data) and len(data) > MAX_BINARY_BYTES and path not in ALLOWED_BINARIES:
+    if is_binary(data) and len(data) > MAX_BINARY_BYTES and path not in ALLOWED_BINARIES and not approved_crop:
         problems.append(f"is a {len(data)} byte binary file (limit {MAX_BINARY_BYTES})")
     # The snapshot's asset includes keep the shape of the game's data, never
     # its values (make_snapshot.py).
@@ -106,7 +122,7 @@ def main() -> int:
     parser.add_argument("--staged", action="store_true", help="check only staged files")
     args = parser.parse_args()
 
-    failures = {p: probs for p in git_files(args.staged) if (probs := check(p))}
+    failures = {p: probs for p in git_files(args.staged) if (probs := check(p, staged=args.staged))}
     for path, probs in failures.items():
         for prob in probs:
             print(f"{path}: {prob}", file=sys.stderr)

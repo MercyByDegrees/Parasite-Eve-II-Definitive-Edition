@@ -85,6 +85,15 @@ pe2.log
 !/crates/pe2-host/res/icon.png
 !/crates/pe2-host/res/launcher_bg.webp
 !/crates/pe2-host/res/launcher_logo.webp
+# Reviewed README crops only (bytes checked by tools/check_no_game_data.py)
+!/docs/comparisons/akropolis-cafe-after.png
+!/docs/comparisons/akropolis-cafe-before.png
+!/docs/comparisons/akropolis-east-hall-after.png
+!/docs/comparisons/akropolis-east-hall-before.png
+!/docs/comparisons/dryfield-cellar-after.png
+!/docs/comparisons/dryfield-cellar-before.png
+!/docs/comparisons/dryfield-sacred-mesa-after.png
+!/docs/comparisons/dryfield-sacred-mesa-before.png
 .env
 .env.*
 *.key
