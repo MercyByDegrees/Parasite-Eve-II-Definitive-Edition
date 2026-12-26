@@ -29,8 +29,9 @@ UPSTREAM_ART = {
     "crates/pe2-host/res/launcher_bg.webp",
     "crates/pe2-host/res/launcher_logo.webp",
 }
-# Only the reviewed README detail crops. Full backgrounds and captures stay local.
-README_CROPS = {
+# Only the reviewed README banner and detail crops. Full backgrounds and captures stay local.
+README_ART = {
+    "docs/after-midnight.png": "7d9fba8237ddd40d25fcc4848bc54e9a8abedd4c6017ca3214aa9d5643396a0b",
     "docs/comparisons/akropolis-cafe-after.png": "1259c0172304534a55384fff1b19e6930379346f16dd37d8515cb49bbba73215",
     "docs/comparisons/akropolis-cafe-before.png": "218a0be7849f2f39a1f317de6d11d54e30fdcd571f26e003542b5316ca35937f",
     "docs/comparisons/akropolis-east-hall-after.png": "b304a1cb857d70dee5e19c68e6e43e63dabdd1589610d04e9c5fea28ce26fcd2",
@@ -95,8 +96,8 @@ def check(path: str, *, staged: bool = False) -> list[str]:
     else:
         data = b""
 
-    approved_crop = path in README_CROPS and hashlib.sha256(data).hexdigest() == README_CROPS[path]
-    if Path(lower).suffix in FORBIDDEN_SUFFIXES and path not in UPSTREAM_ART and not approved_crop:
+    approved_art = path in README_ART and hashlib.sha256(data).hexdigest() == README_ART[path]
+    if Path(lower).suffix in FORBIDDEN_SUFFIXES and path not in UPSTREAM_ART and not approved_art:
         problems.append(f"has a game-data extension ({Path(lower).suffix})")
     # Signatures only count in binary files: source code may name them (the
     # boot code checks for the "PS-X EXE" magic, for example).
@@ -104,7 +105,7 @@ def check(path: str, *, staged: bool = False) -> list[str]:
         for sig, what in SIGNATURES.items():
             if sig in data:
                 problems.append(f"contains a {what} signature")
-    if is_binary(data) and len(data) > MAX_BINARY_BYTES and path not in ALLOWED_BINARIES and not approved_crop:
+    if is_binary(data) and len(data) > MAX_BINARY_BYTES and path not in ALLOWED_BINARIES and not approved_art:
         problems.append(f"is a {len(data)} byte binary file (limit {MAX_BINARY_BYTES})")
     # The snapshot's asset includes keep the shape of the game's data, never
     # its values (make_snapshot.py).

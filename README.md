@@ -1,4 +1,4 @@
-<h1 align="center"><img src="docs/skyline.svg" width="100%" alt="Parasite Eve II: Definitive Edition"></h1>
+<h1 align="center"><img src="docs/after-midnight.png" width="100%" alt="Parasite Eve II: Definitive Edition"></h1>
 
 <p align="center">
   <a href="#enhancements">Enhancements</a> &nbsp; · &nbsp;
