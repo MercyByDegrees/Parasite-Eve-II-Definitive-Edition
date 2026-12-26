@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="286" viewBox="0 0 1280 286" role="img" aria-labelledby="title desc">
+  <title id="title">Parasite Eve II: Definitive Edition</title>
+  <desc id="desc">A night skyline stretches from the Dryfield water tower to the lights of Akropolis.</desc>
+  <defs>
+    <radialGradient id="sky" cy="95%" r="87%">
+      <stop stop-color="#217676"/><stop offset=".56" stop-color="#103237"/><stop offset="1" stop-color="#040d15"/>
+    </radialGradient>
+    <radialGradient id="dust">
+      <stop stop-color="#f4b475" stop-opacity=".74"/><stop offset="1" stop-color="#d3854e" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="mist">
+      <stop stop-color="#63f6da" stop-opacity=".46"/><stop offset="1" stop-color="#2395a8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="veil" x2="0" y2="1">
+      <stop stop-color="#040a11" stop-opacity="0"/><stop offset="1" stop-color="#03080e"/>
+    </linearGradient>
+    <pattern id="lights" width="15" height="23" patternUnits="userSpaceOnUse">
+      <path fill="#5fa4a1" d="M0 0h3v4H0zM6 8h3v4H6zM0 16h3v4H0z" opacity=".5"/>
+      <path fill="#b9f9e7" d="M6 0h3v4H6z" opacity=".8"/>
+    </pattern>
+    <pattern id="stars" width="289" height="119" patternUnits="userSpaceOnUse">
+      <path fill="#c6ece6" d="M16 29h2v1h-2zM81 56h1v1h-1zM191 86h2v2h-2zM252 25h1v1h-1zM131 17h1v1h-1zM284 113h2v1h-2zM36 63h1v1h-1z"/>
+    </pattern>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1280v286H0z"/>
+  <ellipse fill="url(#dust)" cx="122" cy="227" rx="324" ry="154"/>
+  <ellipse fill="url(#mist)" cx="1142" cy="212" rx="338" ry="215"/>
+  <path fill="url(#stars)" opacity=".48" d="M0 0h1280v188H0z"/>
+  <g fill="none" stroke="#7ce4cc" stroke-width="1.2">
+    <ellipse cx="640" cy="142" rx="84" ry="201" transform="rotate(-37 640 142)" opacity=".2"/>
+    <ellipse cx="640" cy="142" rx="82" ry="209" transform="rotate(-41 640 142)" opacity=".14"/>
+  </g>
+  <!-- The desert ridge and trestle -->
+  <path fill="#121c22" opacity=".7" d="m0 160 49 24 29-7 98 34 77-12 24-12 35 19 43 10 48 17 41-6 83 22 83 14H0Z"/>
+  <g fill="#091219" stroke="#091219">
+    <path stroke-width="5" d="m102 121-15 124m68-124 15 124m-50-118-4 118m20-118 5 118"/>
+    <path stroke-width="2" fill="none" d="M102 139l60 45H95l60-45Zm-7 45 74 51H88l74-51M93 89V73h71v16m-53-16v15m17-16v15m18-14v15"/>
+    <path d="m89 87 39-17 40 17h-4v41l-18 12h-36l-17-12V87Z"/>
+    <path fill="none" stroke-width="2" d="M83 127h90M165 87v137m7-137v137M128 70V54"/>
+    <path d="M0 209l30 14 41-3 40 13 67-9 37-15 29 10 46 4 47 22 81 4 119 37H0Z"/>
+    <path stroke-width="4" d="M44 161v71m-14-63h29m142 21v44m-8-38h16"/>
+    <path fill="none" d="M0 174q17 5 39-5 65 55 155 27m-144-27q74 40 154 27M204 196q30 23 75 26"/>
+  </g>
+  <path stroke="#bb8962" opacity=".65" d="M94 126h70m-60 5h49m-61-44h73"/>
+  <circle cx="128" cy="54" r="2.5" fill="#ff9867"/>
+  <!-- The stepped crown and city windows -->
+  <path fill="#0e3037" d="M862 262v-26h37v-19h24v10h29v-50h29v31h23v-66h34v37h29v-60h30v57h51v-62h32v57h32V98h35v83h33v105Z"/>
+  <path fill="#06131d" d="M886 286v-40h48v-10h37v-42h35v19h27v-59h16v-15h21v15h12v52h19V96h10V78h10V59h10V39h6v20h10v19h10v18h10v89h35v-28h31v28h18v-47h29v148Z"/>
+  <path fill="url(#lights)" d="M978 201h19v37h-19zM1040 162h34v67h-34zM1108 101h18v109h-18zM1143 101h18v116h-18zM1175 191h22v37h-22zM1209 165h18v62h-18zM1255 148h25v96h-25z"/>
+  <path fill="none" stroke="#8ae1cc" stroke-width="2" d="M1134 23v44m-10 0h20m-29 17h38m-47 13h56m-30 13v66m5-66v66"/>
+  <circle cx="1134" cy="23" r="2.5" fill="#ff9867"/>
+  <path fill="url(#veil)" d="M0 178h1280v108H0z"/>
+  <g text-anchor="middle">
+    <text x="640" y="144" font-family="Georgia, 'Times New Roman', serif" font-size="85" letter-spacing="1" fill="#f4faf4">Parasite Eve II</text>
+    <text x="644" y="193" font-family="Arial, sans-serif" font-size="23" font-weight="bold" letter-spacing="8" fill="#a6efe0">DEFINITIVE EDITION</text>
+  </g>
+  <path stroke="#72cabb" d="M320 185h84m472 0h84" opacity=".8"/>
+  <path fill="#adf6df" d="m404 185 4-4 4 4-4 4zm464 0 4-4 4 4-4 4z"/>
+</svg>

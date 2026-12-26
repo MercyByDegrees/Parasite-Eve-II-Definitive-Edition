@@ -1,19 +1,63 @@
-# Parasite Eve II: Definitive Edition
+<h1 align="center"><img src="docs/skyline.svg" width="100%" alt="Parasite Eve II: Definitive Edition"></h1>
 
-**PE2DE** is an unofficial Windows project based on PE2PC. It runs from the player's own US Parasite Eve II discs. This repository contains source and build metadata. The HD packs, game data, save files and recordings stay outside Git.
+<p align="center">
+  <a href="#enhancements">Enhancements</a> &nbsp; · &nbsp;
+  <a href="#before-and-after">Before and after</a> &nbsp; · &nbsp;
+  <a href="#build-on-windows">Build on Windows</a> &nbsp; · &nbsp;
+  <a href="#credits">Credits</a>
+</p>
 
-## What is on main
+**Parasite Eve II: Definitive Edition** is an unofficial Windows project built on [PE2PC](UPSTREAM.md). Our aim is to keep the game we remember playing on PlayStation, right down to the way a fixed camera hides what’s around the corner. We’re bringing the artwork into sharper focus and cutting the wait between shots.
 
-- The PE2DE launcher with Nocturne and Afterimage themes and a text fallback when cover art is missing.
-- Native DualSense input, camera preloading and timing safeguards for the Brahman encounter.
-- Rendering support for replacement backgrounds, foregrounds, movies, maps, key items, HUD elements, character textures and creature textures.
-- [Package manifests](edition/packages) and a [checksum inventory](edition/overlays.json) for the Dryfield and Akropolis corrections. These record the test pack revisions separately from the executable.
+Aya’s story, the original combat, puzzles and single-player progression guide every decision. We won’t add co-op, character swapping or new special modes.
 
-The optional voiced saloon scene is developed on [experimental/saloon-voices](https://github.com/MercyByDegrees/PE2DE/tree/experimental/saloon-voices). No audio is included.
+> [!NOTE]
+> **You’ll need both US discs to play.** This repository contains the source, build tools and a few comparison images. The game data and HD packs are separate.
+
+## Enhancements
+
+- **Faster camera cuts.** As Aya moves, the game preloads nearby HD backgrounds and caches them at display size. That gives the next shot a head start even on your first trip through a room.
+- **Faster doors.** The next room can load while the door sound plays. Both speed options let the PC skip PlayStation-era CPU, disc and image decoding delays during loading. Timed scenes keep their pacing so the action stays in sync with the music, including the Brahman intro.
+- **HD artwork and menus.** The renderer supports replacement backgrounds, foregrounds, character and creature textures, and movies. We’ve also worked on redrawn maps, key item renders, Parasite Energy icons and HUD elements.
+- **Controls and launcher.** Native DualSense support and a choice of two launcher themes, **Nocturne** and **Afterimage**. The launcher falls back to text when the cover art is absent.
+
+## Before and after
+
+Our background work starts with **PE2 Reforged**. We check each HD view against the PlayStation original, then follow Aya through the adjacent camera angles. The original tells us where a door leads or when a gate should open. For details like lettering or a shop sign, we often keep the clearest HD interpretation and carry it across the other shots.
+
+Each pair shows the same part of the same camera view, before and after our edits.
+
+### Dryfield
+
+**The cellar** · The checkerboard used to disappear when the camera cut to the other side of the table. The reverse shot now keeps the board, chips and ashtray in place. The drawer unit behind it also stays put.
+
+| Before · PE2 Reforged | After · Definitive Edition |
+| :---: | :---: |
+| ![Scattered pieces on a bare table beside a wooden crate](docs/comparisons/dryfield-cellar-before.png) | ![Checkerboard and chips on the table, with a cabinet against the back wall](docs/comparisons/dryfield-cellar-after.png) |
+
+**Sacred Mesa** · Only a sliver of the shop sign is visible above the awning. Its lettering now matches the Sacred Mesa sign you see from the pumps.
+
+| Before · PE2 Reforged | After · Definitive Edition |
+| :---: | :---: |
+| ![A different shop name and accessories lettering above the awning](docs/comparisons/dryfield-sacred-mesa-before.png) | ![The same low angle with the Sacred Mesa lettering above the awning](docs/comparisons/dryfield-sacred-mesa-after.png) |
+
+### Akropolis
+
+**East elevator hall** · The glass doors used to look into a furnished lounge. Now you can see the fountain and the blood on the floor of the square beyond. The illuminated “SAFE AREA” sign replaces the arrow above the doors.
+
+| Before · PE2 Reforged | After · Definitive Edition |
+| :---: | :---: |
+| ![Arrow above glass doors with lounge chairs behind them](docs/comparisons/akropolis-east-hall-before.png) | ![Safe Area sign and glass doors looking onto the fountain and stained tiles](docs/comparisons/akropolis-east-hall-after.png) |
+
+**The café** · In the close-up, the pastry poster advertised “DOOR.” We matched the photo and the “BAGELS” caption to the overhead menu.
+
+| Before · PE2 Reforged | After · Definitive Edition |
+| :---: | :---: |
+| ![A plate of pastries captioned DOOR](docs/comparisons/akropolis-cafe-before.png) | ![The café menu photo with the correct BAGELS caption](docs/comparisons/akropolis-cafe-after.png) |
 
 ## Build on Windows
 
-Install Python 3.10+, LLVM 18+ with clang and the LLVM binary tools, Visual Studio Build Tools with x86 libraries, and stable Rust. Run from the repository root in PowerShell.
+You’ll need Python 3.10+, LLVM 18+ with Clang and the LLVM binary tools, Visual Studio Build Tools with x86 libraries, and stable Rust. Run these commands from the repository root in PowerShell.
 
 ```powershell
 rustup target add i686-pc-windows-msvc
@@ -24,22 +68,39 @@ cargo build --release --locked -p pe2-host --bin PE2DE
 cargo test --release --locked -p pe2-host --bin PE2DE
 ```
 
-The output is `target/i686-pc-windows-msvc/release/PE2DE.exe`. The snapshot supplies names, addresses and type information for the build. Playing requires both original discs (SLUS-01042 and SLUS-01055). Use a separate test folder with an empty `portable.txt` to isolate settings and saves.
+The build produces `target/i686-pc-windows-msvc/release/PE2DE.exe`. The snapshot supplies names, addresses and type information for compilation. To play, provide images of your own US discs (`SLUS-01042` and `SLUS-01055`). To isolate settings and saves, put the executable in a separate test folder with an empty `portable.txt`.
 
-The default build keeps the original player model. For a local art build, set `PE2_MODEL_DIR` to the absolute path of your trusted local model directory containing `aya9` and `aya11` before running Cargo. This embeds the model buffers and weapon mask into that local binary. Keep that binary private. The optional icon goes in `local/icon.png`. The launcher reads `launcher/nocturne.png`, `launcher/afterimage.png` and `launcher/edition.png` beside the executable. These inputs are excluded from Git.
+<details>
+<summary><strong>Local artwork and launcher files</strong></summary>
 
-## Check local content
+The default build uses the original player model. For a local art build, set `PE2_MODEL_DIR` to the absolute path of a trusted model directory containing `aya9` and `aya11` before running Cargo. This embeds the model buffers and weapon mask in the executable. Keep that build private.
+
+The optional build icon goes in `local/icon.png`. The launcher reads `launcher/nocturne.png`, `launcher/afterimage.png` and `launcher/edition.png` beside the executable. Git ignores these local inputs.
+
+</details>
+
+<details>
+<summary><strong>Check local content</strong></summary>
+
+The [package manifests](edition/packages) and [checksum inventory](edition/overlays.json) track seven Definitive Edition overlays for Dryfield and Akropolis. To verify a local installation, run the following with your own test folder.
 
 ```powershell
 python tools/edition_overlays.py 'D:\Games\PE2DE Test'
 ```
 
-This checks the seven Definitive Edition overlays, including the image hashes and manifest contents. Use `--record` only to update the inventory for a reviewed set. The inventory contains relative filenames and SHA-256 hashes. It does not install assets or check third-party packs.
+This checks image hashes and manifest contents. It leaves the installation untouched and skips third-party packs. Use `--record` only to update the inventory for a reviewed set. The inventory stores relative filenames and SHA-256 hashes.
 
-Run `python tools/install_hooks.py` once per clone to enable the game-data check. Run `python tools/check_no_game_data.py` before sharing changes. Keep local inputs, test captures, credentials and player data outside the tracked source.
+Run `python tools/install_hooks.py` once per clone to enable the game-data check and `python tools/check_no_game_data.py` before sharing changes. Keep game files, local inputs, test captures, recordings, credentials and player data out of Git.
 
-## Provenance
+</details>
 
-This independent snapshot starts from [PE2PC 0.11.0](https://github.com/Snaity-CORE/pe2-pc-port/commit/e746685a4583f8640a82a16b112aae290903fdd8) and the [decompilation source](https://github.com/Snaity-CORE/parasite-eve-2-decomp/commit/c689282e69f59cf3ff11ccf296b867dc24bcd678) based on GabeRealB's work. The native sources and configuration needed for the snapshot build are included directly in `decomp/`, with local changes. No submodule checkout is needed. The [upstream README](UPSTREAM.md) and docs describe the original project, including its separate release and disc extraction procedures. Use the commands above for PE2DE.
+The optional [saloon voice experiment](https://github.com/MercyByDegrees/PE2DE/tree/experimental/saloon-voices) lives on a separate branch. It contains no audio.
 
-See the upstream [port](LICENSE) and [decompilation](decomp/LICENSE) licenses and [credits](UPSTREAM.md#credits). Fonts and dependencies retain their own terms. This repository grants no rights to the original game or third-party art, voices or other content.
+## Credits
+
+- **PE2PC** · Our starting point is [PE2PC 0.11.0](https://github.com/Snaity-CORE/pe2-pc-port/commit/e746685a4583f8640a82a16b112aae290903fdd8) and the [decompilation source](https://github.com/Snaity-CORE/parasite-eve-2-decomp/commit/c689282e69f59cf3ff11ccf296b867dc24bcd678) based on GabeRealB’s work. The native sources and configuration are included with local changes in [decomp](decomp/). No submodules are required.
+- **PE2 Reforged** · The HD backgrounds and foregrounds provide the foundation for our continuity work and the “before” images above.
+
+See the [upstream credits](UPSTREAM.md#credits), [port license](LICENSE) and [decompilation license](decomp/LICENSE). The upstream documentation covers PE2PC’s own releases and disc extraction procedures. Use the [build steps above](#build-on-windows) for PE2DE.
+
+Fonts and dependencies retain their own terms. This repository grants no rights to the original game, third-party artwork, voices or other content.
