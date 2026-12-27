@@ -3,6 +3,7 @@
 <p align="center">
   <a href="#enhancements">Enhancements</a> &nbsp; · &nbsp;
   <a href="#before-and-after">Before and after</a> &nbsp; · &nbsp;
+  <a href="#roadmap">Roadmap</a> &nbsp; · &nbsp;
   <a href="#build-on-windows">Build on Windows</a> &nbsp; · &nbsp;
   <a href="#credits">Credits</a>
 </p>
@@ -81,6 +82,15 @@ Each background pair shows the same part of the same camera view, before and aft
 | :---: | :---: |
 | ![Original texture details of Aya’s eyes, bangs and jacket pocket](docs/comparisons/aya-sheets-before.png) | ![Individual strands of hair, eyelashes and seams on the blue jacket](docs/comparisons/aya-sheets-after.png) |
 | ![Aya’s original model facing the camera in the Dryfield motel](docs/comparisons/aya-game-before.png) | ![Aya in the same motel room with sharper hair, eyes, jacket and belt](docs/comparisons/aya-game-after.png) |
+
+## Roadmap
+
+| Status | Goal |
+| --- | --- |
+| In progress | **More consistent upscaled scenes.** Check rooms from every angle and correct details that change between shots or between day and night. |
+| Planned | **Further improve FMV quality.** Refine the full-motion video sequences while preserving the original lighting and color. |
+| Planned | **Linux and Steam Deck support.** Bring setup, updates and gameplay to desktop Linux and Steam Deck, with support for the Deck’s built-in controls. |
+| Exploring | **Optional voice acting for cutscenes.** Try voices in selected scenes while keeping the original text-only experience available. |
 
 ## Build on Windows
 
