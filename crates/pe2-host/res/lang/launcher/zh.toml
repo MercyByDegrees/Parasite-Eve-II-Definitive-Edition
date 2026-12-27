@@ -114,3 +114,4 @@
 "Installed" = "已安装"
 "No mods installed. A mod is a folder in the mods folder above, or a .zip installed with the button above (see docs/MODDING.md)." = "尚未安装模组。可将模组文件夹放入上方模组目录，或通过上方按钮安装 .zip（详见 docs/MODDING.md）。"
 "Higher in the list wins where two mods change the same thing. Changes apply when the game starts." = "当多个模组修改同一内容时，列表中靠上的优先级更高。修改在下次启动游戏时生效。"
+"Test Vibration" = "测试振动"

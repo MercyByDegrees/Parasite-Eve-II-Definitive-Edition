@@ -26,7 +26,16 @@ pub static STICKS: AtomicU32 = AtomicU32::new(0x8080_8080);
 pub static CONNECTED: AtomicBool = AtomicBool::new(false);
 /// Requested vibration: large motor strength (0-255) in bits 8-15, small
 /// motor on in bit 0.
-pub static RUMBLE: AtomicU32 = AtomicU32::new(0);
+static RUMBLE: AtomicU32 = AtomicU32::new(0);
+
+// Each game refresh renews a short motor lease. If frames stop, the native
+// writer brakes independently instead of repeating a stale request forever.
+pub fn request_rumble(want: u32) {
+    let previous = RUMBLE.swap(want, Ordering::SeqCst);
+    if (want | previous) != 0 && wanted() == Some(crate::dualsense::NAME) {
+        crate::dualsense::rumble::game(rumble_wanted());
+    }
+}
 
 /// A stick axis (-1.0..1.0, up positive for Y) as a DualShock byte.
 fn axis_byte(v: f32, invert: bool) -> u8 {
@@ -253,7 +262,7 @@ fn run_native() {
 
 fn run() {
     if wanted() == Some(crate::dualsense::NAME) {
-        eprintln!("pe2: input: native DualSense selected (read only)");
+        eprintln!("pe2: input: native DualSense selected (shared input, motor output on demand)");
         return run_native();
     }
     let mut gilrs = match Gilrs::new() {

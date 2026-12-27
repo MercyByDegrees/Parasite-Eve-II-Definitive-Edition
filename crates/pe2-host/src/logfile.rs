@@ -145,6 +145,7 @@ pub fn drain() {
 /// wait forever on a lock another thread held when it was stopped, and
 /// nothing needs it (memory cards are written as they change).
 pub fn exit(code: u32) -> ! {
+    crate::dualsense::rumble::shutdown();
     drain();
     // SAFETY: ends this process.
     unsafe {

@@ -63,45 +63,58 @@ impl Drop for Hid {
 }
 impl Hid {
     pub fn open(path: &str) -> Option<Self> {
+        Self::open_access(path, GENERIC_READ).ok()
+    }
+    pub fn output(path: &str) -> Result<Self, u32> {
+        Self::open_access(path, GENERIC_READ | GENERIC_WRITE)
+    }
+    fn open_access(path: &str, access: u32) -> Result<Self, u32> {
         unsafe {
             let file = CreateFileW(
                 wide(path).as_ptr(),
-                GENERIC_READ,
-                3,
+                access,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
                 null(),
                 OPEN_EXISTING,
                 FILE_FLAG_OVERLAPPED,
                 null_mut(),
             );
             if file == INVALID_HANDLE_VALUE {
-                return None;
+                return Err(GetLastError());
             }
             let mut d = Self { file, pre: 0, caps: zeroed(), ids: (0, 0), event: null_mut() };
             let mut id: HIDD_ATTRIBUTES = zeroed();
             id.Size = size_of::<HIDD_ATTRIBUTES>() as _;
             if !HidD_GetAttributes(file, &mut id)
                 || !HidD_GetPreparsedData(file, &mut d.pre)
-                || HidP_GetCaps(d.pre, &mut d.caps) != 0x110000
             {
-                return None;
+                return Err(GetLastError());
+            }
+            let status = HidP_GetCaps(d.pre, &mut d.caps);
+            if status != 0x110000 {
+                return Err(status as u32);
             }
             d.ids = (id.VendorID, id.ProductID);
             {
                 d.event = CreateEventW(null(), 1, 0, null());
                 if d.event.is_null() {
-                    return None;
+                    return Err(GetLastError());
                 }
             }
-            Some(d)
+            Ok(d)
         }
     }
     // One in-flight operation on this handle. Always finish cancellation before releasing either stack buffer.
-    pub fn transfer(&self, buf: &mut [u8], ms: u32) -> Result<usize, u32> {
+    fn transfer(&self, buf: &mut [u8], ms: u32, write: bool) -> Result<usize, u32> {
         unsafe {
             let mut o: OVERLAPPED = zeroed();
             o.hEvent = self.event;
             let mut n = 0;
-            let ok = ReadFile(self.file, buf.as_mut_ptr(), buf.len() as _, &mut n, &mut o);
+            let ok = if write {
+                WriteFile(self.file, buf.as_ptr(), buf.len() as _, &mut n, &mut o)
+            } else {
+                ReadFile(self.file, buf.as_mut_ptr(), buf.len() as _, &mut n, &mut o)
+            };
             if ok == 0 {
                 let code = GetLastError();
                 if code != ERROR_IO_PENDING {
@@ -117,7 +130,10 @@ impl Hid {
             Ok(n as usize)
         }
     }
+    pub fn write(&mut self, buf: &mut [u8]) -> Result<usize, u32> {
+        self.transfer(buf, 100, true)
+    }
     pub fn read(&self, buf: &mut [u8], ms: u32) -> Option<usize> {
-        self.transfer(buf, ms).ok().filter(|n| *n > 0 && *n <= buf.len())
+        self.transfer(buf, ms, false).ok().filter(|n| *n > 0 && *n <= buf.len())
     }
 }

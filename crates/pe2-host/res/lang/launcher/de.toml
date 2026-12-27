@@ -114,3 +114,4 @@
 "Installed" = "Installiert"
 "No mods installed. A mod is a folder in the mods folder above, or a .zip installed with the button above (see docs/MODDING.md)." = "Keine Mods installiert. Ein Mod ist ein Ordner im Mod-Ordner oben oder eine mit der Schaltfläche oben installierte .zip (siehe docs/MODDING.md)."
 "Higher in the list wins where two mods change the same thing. Changes apply when the game starts." = "Ändern zwei Mods dasselbe, gewinnt der weiter oben in der Liste. Änderungen gelten beim Spielstart."
+"Test Vibration" = "Vibration testen"

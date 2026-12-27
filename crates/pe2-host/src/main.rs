@@ -439,7 +439,9 @@ fn main() -> ExitCode {
     let unattended =
         ["PE2_INPUT", "PE2_REPLAY", "PE2_LIBTEST", "PE2_SELFTEST"].iter().any(|v| std::env::var_os(v).is_some());
     if images.is_empty() && !unattended && !extract {
-        return launcher::run();
+        let result = launcher::run();
+        dualsense::rumble::shutdown();
+        return result;
     }
     if images.len() == 1 && images[0].as_os_str() == "--play" {
         images.clear();
@@ -548,6 +550,7 @@ fn main() -> ExitCode {
 
     // SAFETY: memory and thunks are set up by pc_boot_load.
     let ret = unsafe { ffi::pc_boot_run() };
+    dualsense::rumble::shutdown();
     eprintln!("pe2: main() returned {ret}");
     ExitCode::SUCCESS
 }

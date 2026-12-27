@@ -210,7 +210,7 @@ fn update_rumble(analog: bool) {
             }
         }
     }
-    crate::gamepad::RUMBLE.store(want, Ordering::SeqCst);
+    crate::gamepad::request_rumble(want);
 }
 
 #[unsafe(no_mangle)]

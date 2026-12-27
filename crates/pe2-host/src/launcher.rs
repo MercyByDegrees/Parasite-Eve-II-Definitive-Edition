@@ -875,6 +875,7 @@ impl Launcher {
     /// launcher closes. It stays only if the game quits before that, to
     /// show what went wrong.
     fn play(&mut self, ctx: &egui::Context, window: Option<isize>) {
+        crate::dualsense::rumble::cancel_test();
         let exe = match std::env::current_exe() {
             Ok(e) => e,
             Err(e) => {
@@ -1373,6 +1374,7 @@ impl Launcher {
 
     /// Shows another screen, its focus on its first item.
     fn go(&mut self, screen: Screen) {
+        if self.screen == Screen::Controls { crate::dualsense::rumble::cancel_test(); }
         self.screen = screen;
         self.focus.reset();
     }
@@ -1583,6 +1585,7 @@ impl Launcher {
             self.focus.tabs(ui, &mut at, &tab);
         }
         if (at == 1) != self.pad_tab {
+            crate::dualsense::rumble::cancel_test();
             self.pad_tab = at == 1;
             self.capture = None;
         }
@@ -1642,12 +1645,29 @@ impl Launcher {
                         }
                         self.focus.choice(ui, "", &mut self.edit.controller, &options, true);
                         let native = self.edit.controller == crate::dualsense::NAME;
-                        if native && self.native_last.is_some() {
-                            ui.label("DualSense connected (input only)");
+                        let connected = native && self.native_last.is_some();
+                        use crate::dualsense::rumble::{self, Status};
+                        let status = rumble::status();
+                        if connected {
+                            match status {
+                                Status::Ready => { ui.label("DualSense connected"); }
+                                Status::Testing => { ui.label("Testing both motors…"); }
+                                Status::Sent => { ui.label("Both vibration commands sent"); }
+                                Status::Failed(error) => { ui.colored_label(ui.visuals().error_fg_color,
+                                    format!("Vibration failed ({error})")); }
+                            }
                         } else if native || names.is_empty() {
                             ui.label(lang.t("No controller connected.", "Nenhum controle conectado."));
                         }
-                        self.focus.checkbox(ui, &mut self.edit.vibration, lang.t("Vibration", "Vibração"), !native);
+                        ui.horizontal(|ui| {
+                            self.focus.checkbox(ui, &mut self.edit.vibration, lang.t("Vibration", "Vibração"), true);
+                            let enabled = connected && self.edit.vibration;
+                            if !enabled && status == Status::Testing { rumble::cancel_test(); }
+                            if native && self.focus.button(ui, lang.t("Test Vibration", "Testar vibração"),
+                                enabled && status != Status::Testing) {
+                                rumble::test();
+                            }
+                        });
                         let travel = percents(&[15, 30, 45, 60, 75, 90], self.edit.trigger_press, None);
                         self.focus.choice(
                             ui,

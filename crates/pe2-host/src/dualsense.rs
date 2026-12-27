@@ -1,4 +1,5 @@
-//! Shared, input-only DualSense reader. Never requests feature reports or writes output.
+//! Keep shared input independent of the optional motor writer. No feature reports.
+pub mod rumble;
 mod crc;
 mod hid;
 use crate::xinput::Pad;
@@ -42,7 +43,7 @@ fn decode(b: &[u8], bt: bool) -> Option<(Pad, &'static str)> {
     Some((Pad::from_sony(b[s..s + 4].try_into().ok()?, tr, bits), mode))
 }
 
-fn open() -> Option<(hid::Hid, bool)> {
+fn open() -> Option<(hid::Hid, bool, String)> {
     let mut candidates = hid::paths();
     candidates.retain(|p| p.contains("054c") && (p.contains("0df2") || p.contains("0ce6")));
     candidates.sort_by_key(|p| !p.contains("0df2"));
@@ -54,7 +55,7 @@ fn open() -> Option<(hid::Hid, bool)> {
             && matches!(d.caps.Usage, 4 | 5)
             && d.caps.InputReportByteLength == if bt { 78 } else { 64 }
         {
-            return Some((d, bt));
+            return Some((d, bt, path));
         }
     }
     None
@@ -63,12 +64,15 @@ type Sample = (Pad, &'static str, Instant);
 static LAST: Mutex<Option<Sample>> = Mutex::new(None);
 fn worker() {
     loop {
-        if let Some((d, bt)) = open() {
+        if let Some((d, bt, path)) = open() {
             let mut buf = [0; 78];
             let mut last = None;
             let mut valid = Instant::now();
             while let Some(n) = d.read(&mut buf[..if bt { 78 } else { 64 }], 350) {
                 if let Some((pad, mode)) = decode(&buf[..n], bt) {
+                    if last.is_none() {
+                        rumble::connect(&path, bt, d.ids.1);
+                    }
                     valid = Instant::now();
                     *LAST.lock().unwrap() = Some((pad, mode, valid));
                     if last != Some(mode) {
@@ -81,6 +85,7 @@ fn worker() {
             }
             *LAST.lock().unwrap() = None;
             if last.is_some() {
+                rumble::shutdown();
                 eprintln!("pe2: input: native DualSense reports stopped");
             }
         }
@@ -99,7 +104,7 @@ pub fn sample() -> Option<Pad> {
 pub fn check() -> std::process::ExitCode {
     let mut status = "No valid report".to_owned();
     let mut count = 0;
-    if let Some((d, bt)) = open() {
+    if let Some((d, bt, _)) = open() {
         let mut b = [0; 78];
         let start = Instant::now();
         while count < 32 && start.elapsed() < Duration::from_secs(2) {
