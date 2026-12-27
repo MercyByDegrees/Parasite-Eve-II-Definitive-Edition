@@ -1,6 +1,10 @@
 # The launcher in Italian ([general] language = "it"): each of its English
 # texts -> its translation (a text not here stays in English).
 
+"Map style" = "Stile mappa"
+"Redrawn" = "Ridisegnata"
+"Original (Crisp)" = "Originale (nitida)"
+
 "Fast camera changes" = "Cambi di inquadratura rapidi"
 "Fast doors" = "Porte rapide"
 "Instant text" = "Testo istantaneo"

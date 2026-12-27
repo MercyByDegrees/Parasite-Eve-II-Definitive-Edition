@@ -40,8 +40,12 @@ fn disc_key(paths: &[String; 2]) -> Result<[u8; 32], String> {
     Ok(h.finalize().into())
 }
 fn proof(key: &[u8; 32], challenge: &str, sha: &str, offset: u64) -> String {
+    sign_request(key, &format!("PE2DE/1\n{challenge}\n{sha}\n{offset}"))
+}
+
+fn sign_request(key: &[u8; 32], message: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(key).unwrap();
-    mac.update(format!("PE2DE/1\n{challenge}\n{sha}\n{offset}").as_bytes());
+    mac.update(message.as_bytes());
     format!("{:x}", mac.finalize().into_bytes())
 }
 
@@ -60,7 +64,12 @@ fn saved_path(home: &Path, release: &Release) -> PathBuf {
 }
 pub fn saved_bytes(target: Option<&Release>) -> u64 {
     let release = target.cloned().unwrap_or_else(current);
-    saved_path(crate::paths::user_dir(), &release).metadata().map_or(0, |m| m.len().min(release.size))
+    let path = saved_path(crate::paths::user_dir(), &release);
+    let len = path.metadata().map_or(0, |m| m.len().min(release.size));
+    if len > 0 && path.with_extension("resume").is_file() {
+        return ranges::saved(&path, &release, len);
+    }
+    len
 }
 
 fn valid_chunk(f: &mut File, start: u64, length: u64, digest: &str) -> Result<bool, String> {
@@ -70,23 +79,10 @@ fn valid_chunk(f: &mut File, start: u64, length: u64, digest: &str) -> Result<bo
     Ok(n == length && format!("{:x}", h.finalize()) == digest)
 }
 
+mod incremental;
 mod ranges;
 
-fn stream(
-    release: &Release,
-    agent: &ureq::Agent,
-    origin: &str,
-    key: &[u8; 32],
-    offset: u64,
-    stop: &AtomicBool,
-    mut write: impl FnMut(&[u8]) -> Result<(), String>,
-) -> Result<(), String> {
-    let (size, sha) = (release.size, release.sha.as_str());
-    if stop.load(Ordering::Relaxed) {
-        return Err("Download paused.".into());
-    }
-    let end = size.min((offset / CHUNK + 1) * CHUNK);
-    let retry = "Download interrupted. Try again to resume.";
+fn challenge(agent: &ureq::Agent, origin: &str) -> Result<String, String> {
     let mut c = agent.get(format!("{origin}/challenge")).call().map_err(|_| "Pack service unavailable.")?;
     if c.status() != 200 {
         return Err("Pack service unavailable.".into());
@@ -95,12 +91,42 @@ fn stream(
     if ticket.len() != 32 + 1 + 13 + 1 + 64 || !ticket.bytes().all(|b| b.is_ascii_hexdigit() || b == b'.') {
         return Err("Invalid challenge.".into());
     }
-    let mut r = agent
+    Ok(ticket)
+}
+
+fn stream(
+    release: &Release,
+    agent: &ureq::Agent,
+    origin: &str,
+    key: &[u8; 32],
+    offset: u64,
+    end: u64,
+    stop: &AtomicBool,
+    mut write: impl FnMut(&[u8]) -> Result<(), String>,
+) -> Result<(), String> {
+    let (size, sha) = (release.size, release.sha.as_str());
+    if stop.load(Ordering::Relaxed) {
+        return Err("Download paused.".into());
+    }
+    let boundary = size.min((offset / CHUNK + 1) * CHUNK);
+    if end <= offset || end > boundary {
+        return Err(invalid("range outside chunk"));
+    }
+    let retry = "Download interrupted. Try again to resume.";
+    let ticket = challenge(agent, origin)?;
+    let mut req = agent
         .post(format!("{origin}/pack"))
         .header("X-Challenge", &ticket)
         .header("X-Release", sha)
-        .header("X-Offset", offset.to_string())
-        .header("X-Proof", proof(key, &ticket, sha, offset))
+        .header("X-Offset", offset.to_string());
+    let tag = if end == boundary {
+        proof(key, &ticket, sha, offset)
+    } else {
+        let len = end - offset;
+        req = req.header("X-Length", len.to_string());
+        sign_request(key, &format!("PE2DE/range/1\n{ticket}\n{sha}\n{offset}\n{len}"))
+    };
+    let mut r = req.header("X-Proof", tag)
         .send_empty()
         .map_err(|e| match e {
             ureq::Error::StatusCode(403) => "Could not verify both original US discs.",
@@ -155,7 +181,8 @@ fn receive(
     report: &impl Fn(u64, u64),
 ) -> Result<(), String> {
     out.seek(SeekFrom::Start(offset)).map_err(invalid)?;
-    stream(release, agent, origin, key, offset, stop, |data| {
+    let end = release.size.min((offset / CHUNK + 1) * CHUNK);
+    stream(release, agent, origin, key, offset, end, stop, |data| {
         out.write_all(data).map_err(invalid)?;
         offset += data.len() as u64;
         report(offset, release.size);
@@ -196,7 +223,7 @@ pub fn download(
     Ok(format!("Definitive Pack {} installed and verified.", target.version()))
 }
 
-fn transfer(
+pub(super) fn transfer(
     release: &Release,
     agent: &ureq::Agent,
     origin: &str,
@@ -213,8 +240,8 @@ fn transfer(
     if saved != tmp && open_asset(&saved)?.is_some() {
         std::fs::rename(&saved, &tmp).map_err(invalid)?;
     }
-    let previous = Release::current(home).installed_path(home);
-    let previous = open_asset(&previous)?.map(|(f, _)| f);
+    let active = Release::current(home);
+    let previous = open_asset(&active.installed_path(home))?.map(|(f, _)| f);
     let mut f = File::options()
         .create(true)
         .truncate(false)
@@ -234,7 +261,14 @@ fn transfer(
     if metadata.len() > size {
         f.set_len(0).map_err(invalid)?
     }
-    ranges::fetch(release, agent, origin, key, &mut f, &tmp, previous, stop, report, checking)?;
+    let plan = if let Some(old) = previous.as_ref()
+        && release.newer_than(&active) && !stop.load(Ordering::Relaxed)
+    {
+        incremental::prepare(&active, old, release, agent, origin, key)
+    } else {
+        None
+    };
+    ranges::fetch(release, agent, origin, key, &mut f, &tmp, previous, plan.as_ref(), stop, report, checking)?;
     drop(f);
     verify_file(&tmp, release, checking)?;
     if stop.load(Ordering::Relaxed) {

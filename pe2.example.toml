@@ -68,6 +68,9 @@ scale = 4
 # them (signs, a pre-rendered movie playing behind the scene) are cut like
 # the rest of the scene.
 # widescreen = true
+# GPS map style above 1x. Use false for Redrawn (default) or true for
+# Original (Crisp), with the original pixels and markers at the chosen scale.
+# original_maps = false
 # The graphics API: "auto" (Vulkan, else OpenGL), "vulkan" or "opengl".
 # If Vulkan crashed while starting (a driver or an overlay hooking into
 # it), "auto" uses OpenGL from then on (vulkan-crashed.txt in the data

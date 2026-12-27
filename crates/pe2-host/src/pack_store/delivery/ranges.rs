@@ -1,6 +1,7 @@
 //! Bounded parallel downloads into one protected file. Never use its length
 //! as evidence of completion: a faster request can write beyond a slow one.
 use super::*;
+use incremental::{Plan, Source};
 use std::sync::atomic::AtomicUsize;
 
 const WORKERS: usize = 8;
@@ -10,6 +11,7 @@ struct Output<'a> {
     file: &'a mut File,
     offsets: Vec<u64>,
     done: u64,
+    total: u64,
     dirty: u64,
 }
 
@@ -29,6 +31,19 @@ fn hints(path: &Path, count: usize) -> Vec<u64> {
     offsets
 }
 
+// A later parallel write can extend the partial ZIP well past gaps.
+// Report actual checkpointed prefixes, never the sparse file's apparent size.
+pub(super) fn saved(path: &Path, release: &Release, len: u64) -> u64 {
+    hints(&path.with_extension("resume"), release.chunks.len())
+        .into_iter()
+        .enumerate()
+        .map(|(i, offset)| {
+            let start = i as u64 * CHUNK;
+            if offset <= (start + CHUNK).min(len) { offset.saturating_sub(start) } else { 0 }
+        })
+        .sum()
+}
+
 fn checkpoint(path: &Path, offsets: &[u64]) {
     if let Ok(mut f) = File::options().create_new(true).write(true).open(path) {
         let bytes: Vec<_> = offsets.iter().flat_map(|x| x.to_le_bytes()).collect();
@@ -42,12 +57,16 @@ fn fetch_one(
     origin: &str,
     key: &[u8; 32],
     output: &Mutex<Output<'_>>,
+    mut plan: Option<&Plan>,
     i: usize,
     stop: &AtomicBool,
     abort: &AtomicBool,
     report: &(impl Fn(u64, u64) + Sync),
 ) -> Result<(), String> {
     let start = i as u64 * CHUNK;
+    let end = (start + CHUNK).min(release.size);
+    let mut buf = vec![0; 512 * 1024];
+    let mut received = 0;
     let mut digest = Sha256::new();
     let mut offset = {
         let mut out = output.lock().unwrap();
@@ -59,35 +78,67 @@ fn fetch_one(
         offset
     };
     for attempt in 0..3 {
-        let result = stream(release, agent, origin, key, offset, stop, |bytes| {
-            if abort.load(Ordering::Relaxed) {
-                return Err("Transfer stopped.".into());
+        let result = (|| {
+            while offset < end {
+                if stop.load(Ordering::Relaxed) {
+                    return Err(PAUSED.to_owned());
+                }
+                let at = offset;
+                let (source, until) = plan.map_or((Source::Network, end), |p| p.piece(at, end));
+                let mut write = |bytes: &[u8]| {
+                    if abort.load(Ordering::Relaxed) {
+                        return Err("Transfer stopped.".to_owned());
+                    }
+                    digest.update(bytes);
+                    let mut out = output.lock().unwrap();
+                    out.file.seek(SeekFrom::Start(offset)).map_err(invalid)?;
+                    out.file.write_all(bytes).map_err(invalid)?;
+                    offset += bytes.len() as u64;
+                    out.offsets[i] = offset;
+                    out.dirty += bytes.len() as u64;
+                    if out.dirty >= 8 * CHUNK {
+                        out.file.sync_data().map_err(invalid)?;
+                        out.dirty = 0;
+                    }
+                    if matches!(source, Source::Network) {
+                        received += bytes.len() as u64;
+                        out.done += bytes.len() as u64;
+                        report(out.done, out.total);
+                    }
+                    Ok(())
+                };
+                if matches!(source, Source::Network) {
+                    stream(release, agent, origin, key, at, until, stop, write)?;
+                } else {
+                    let n = (until - at).min(buf.len() as u64) as usize;
+                    if plan.unwrap().copy(source, &mut buf[..n]).is_err() {
+                        // A truncated or unreadable old file cannot block an update.
+                        break;
+                    }
+                    write(&buf[..n])?;
+                }
             }
-            digest.update(bytes);
-            let mut out = output.lock().unwrap();
-            out.file.seek(SeekFrom::Start(offset)).map_err(invalid)?;
-            out.file.write_all(bytes).map_err(invalid)?;
-            offset += bytes.len() as u64;
-            out.offsets[i] = offset;
-            out.done += bytes.len() as u64;
-            out.dirty += bytes.len() as u64;
-            if out.dirty >= 8 * CHUNK {
-                out.file.sync_data().map_err(invalid)?;
-                out.dirty = 0;
-            }
-            report(out.done, release.size);
-            Ok(())
-        });
+            Ok::<(), String>(())
+        })();
         match result {
             Ok(()) => {
-                if format!("{:x}", digest.finalize_reset()) == release.chunks[i] {
+                let hash = format!("{:x}", digest.finalize_reset());
+                if offset == end && hash == release.chunks[i] {
                     return Ok(());
                 }
                 let mut out = output.lock().unwrap();
-                out.done -= offset - start;
+                // A bad prefix, layout, or local asset only invalidates this
+                // chunk. Retry it from the signed full download, without reuse.
+                if let Some(p) = plan.take() {
+                    out.total += end - start - received - p.network_bytes(offset, end);
+                    out.done -= received;
+                } else {
+                    out.done -= offset - start;
+                }
+                received = 0;
                 offset = start;
                 out.offsets[i] = start;
-                report(out.done, release.size);
+                report(out.done, out.total);
                 if attempt == 2 {
                     return Err("Download damaged. Resume to retry this chunk.".into());
                 }
@@ -113,6 +164,7 @@ pub(super) fn fetch(
     file: &mut File,
     tmp: &Path,
     mut previous: Option<File>,
+    plan: Option<&Plan>,
     stop: &AtomicBool,
     report: &(impl Fn(u64, u64) + Sync),
     checking: &impl Fn(u64, u64),
@@ -127,7 +179,11 @@ pub(super) fn fetch(
     let mut offsets = hints(&resume, count);
     let mut pending = Vec::new();
     let mut done = 0;
+    let mut download_size = 0;
     let mut buf = vec![0; 512 * 1024];
+    if plan.is_some() {
+        previous = None;
+    }
     let scan = len.max(previous.as_ref().map(|f| f.metadata().map_or(0, |m| m.len())).unwrap_or(0)).min(size);
     for (i, hash) in release.chunks.iter().enumerate() {
         if stop.load(Ordering::Relaxed) {
@@ -163,6 +219,9 @@ pub(super) fn fetch(
                 start
             };
             pending.push(i);
+            if let Some(p) = plan {
+                download_size += p.network_bytes(offsets[i], end);
+            }
         }
         done += offsets[i] - start;
         if start < scan {
@@ -172,8 +231,9 @@ pub(super) fn fetch(
     if open_asset(&resume)?.is_some() {
         std::fs::remove_file(&resume).map_err(invalid)?;
     }
-    report(done, size);
-    let out = Mutex::new(Output { file, offsets, done, dirty: 0 });
+    let (done, total) = if plan.is_some() { (0, download_size) } else { (done, size) };
+    report(done, total);
+    let out = Mutex::new(Output { file, offsets, done, total, dirty: 0 });
     let next = AtomicUsize::new(0);
     let abort = AtomicBool::new(false);
     let failure = Mutex::new(None);
@@ -182,7 +242,7 @@ pub(super) fn fetch(
             scope.spawn(|| {
                 while !abort.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) {
                     let Some(&i) = pending.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
-                    if let Err(e) = fetch_one(release, agent, origin, key, &out, i, stop, &abort, report) {
+                    if let Err(e) = fetch_one(release, agent, origin, key, &out, plan, i, stop, &abort, report) {
                         failure.lock().unwrap().get_or_insert(e);
                         abort.store(true, Ordering::Relaxed);
                         break;
@@ -222,6 +282,7 @@ fn a_later_complete_chunk_does_not_hide_a_gap_or_lose_a_partial_prefix() {
         &mut file,
         &path,
         None,
+        None,
         &stop,
         &|done, total| {
             assert_eq!((done, total), (10, CHUNK + 4));
@@ -231,6 +292,7 @@ fn a_later_complete_chunk_does_not_hide_a_gap_or_lose_a_partial_prefix() {
     );
     assert!(result.unwrap_err().contains("paused"));
     assert_eq!(hints(&resume, 2), vec![6, CHUNK + 4]);
+    assert_eq!(saved(&path, &release, CHUNK + 4), 10);
     drop(file);
     std::fs::remove_file(resume).unwrap();
     std::fs::remove_file(path).unwrap();

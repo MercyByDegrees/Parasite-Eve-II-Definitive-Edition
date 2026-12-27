@@ -232,7 +232,22 @@ fn fs(o: Out) -> @location(0) vec4<f32> {
         let d = atlas_table[max(texture, 1u) - 1u];
         let texels = vec2<f32>(f32(d.w & 0xFFFFu), f32(d.w >> 16u));
         let size = vec2<u32>(max(d.y & 0xFFFFu, 1u), max(d.y >> 16u, 1u));
-        let q = min(vec2<u32>(max(sheet_texel / texels * vec2<f32>(size), vec2<f32>(0.0))), size - vec2<u32>(1u));
+        var q: vec2<u32>;
+        // Indexed sprites (including the HUD font) are 1:1 rectangles.
+        // Their pixel centres lie on a half-step grid. Restore that grid
+        // before truncating to HD texels so interpolation roundoff on the
+        // two display pages cannot select different sides of a glyph edge.
+        // Polygons have UV_CLAMP and keep their continuous coordinates.
+        if (texture != 0u && (d.z & 0x80000000u) != 0u && (o.mode & (1u << 29u)) == 0u) {
+            // Indexed sheets always scale both axes by the same integer.
+            // Divide last, in integers, even at non-power-of-two scales.
+            let grid = 2.0 * u.scale;
+            let steps = vec2<u32>(max(round(sheet_texel * grid), vec2<f32>(0.0)));
+            q = steps * (size.x / (d.w & 0xFFFFu)) / u32(grid);
+        } else {
+            q = vec2<u32>(max(sheet_texel / texels * vec2<f32>(size), vec2<f32>(0.0)));
+        }
+        q = min(q, size - vec2<u32>(1u));
         let place = vec2<u32>(d.x & 0xFFFFu, d.x >> 16u) + q;
         let panorama = (o.clut & 0xff800000u) == 0x01000000u;
         if (panorama || (o.clut & 0xff800000u) == 0x00800000u) {
@@ -2014,7 +2029,8 @@ impl Hw {
             Some(Material::NativeDetail) if repl == 0 && can_be_actor => Material::NativeDetail.flag() | (1 << 24),
             Some(Material::NativeDetail) if repl == 0 => Material::NativeDetail.flag(),
             None if repl == 0 && self.scale > 1 && super::aya::enabled()
-                && map_draw(st, sh, (v[0].r, v[0].g, v[0].b), (max_x-min_x, max_y-min_y)) => {
+                && map_draw(st, sh, (v[0].r, v[0].g, v[0].b), (max_x-min_x, max_y-min_y))
+                && plans::redrawn() => {
                 repl = self.plan_page(vram, false).unwrap_or(0);
                 1 << 23
             }
@@ -2132,7 +2148,7 @@ impl Hw {
             label.unwrap_or_else(|| self.replacement(vram, st, sh, uv))
         };
         if repl == 0 && self.scale > 1 && super::aya::enabled()
-            && plans::marker(st, sh, (u, v, w, h))
+            && plans::marker(st, sh, (u, v, w, h)) && plans::redrawn()
         {
             repl = self.plan_page(vram, true).unwrap_or(0);
         }
@@ -2912,6 +2928,52 @@ fn bytes<T: Copy>(v: &[T]) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a GPU; run with PE2_SCALE=2 through 8"]
+    fn hud_sprite_is_stable_across_display_buffers() {
+        use crate::runtime::gpu;
+        gpu::start();
+        let mut guard = gpu::GPU.lock().unwrap();
+        let g = guard.as_mut().unwrap();
+        let s = g.hw.scale as u32;
+        // Exercise every sampling boundary with a contrasting 8x indexed
+        // sheet at the same UVs and dimensions as the HP digits.
+        let sheet = crate::mods::indexed::Indexed {
+            sheet: 1, depth: 0, native: (256, 64), size: (2048, 512),
+            indices: (0..2048 * 512).map(|i| 1 + ((i + i / 2048 * 3) % 15) as u8).collect(),
+        };
+        let index = g.hw.atlas.add_indexed((1, 0), &sheet).unwrap();
+        let page = g.hw.atlas.page([index, 0, 0, 0, 256, 0, 0, 0]).unwrap();
+        for i in 1..16 {
+            g.vram.pixels[511 * 1024 + 976 + i] = i as u16;
+        }
+        g.hw.after_cpu_write(976, 511, 16, 1);
+        let st = DrawState { tex_x: 960, tex_y: 256, area_x2: 319, area_y2: 511, ..Default::default() };
+        let sh = Shading { textured: true, raw_texture: true, gouraud: false, semi_transparent: false,
+            clut_x: 976, clut_y: 511, uv_limits: None };
+        for y in [23, 295] {
+            g.hw.rectangle(&mut g.vram, &st, &sh, 29, y, 8, 9, (128, 128, 128), 24, 39);
+            for vertex in &mut g.hw.vertices {
+                vertex.repl = page;
+                // Simulate interpolation rounding in opposite directions
+                // on the two pages, even on GPUs where both happen to agree.
+                for uv in &mut vertex.uv {
+                    *uv = if y == 23 { uv.next_up() } else { uv.next_down() };
+                }
+            }
+            g.hw.flush(&g.vram);
+            let rgb = gpu::read_card_region(&g.hw.target, (29*s, y as u32*s, 8*s, 9*s)).unwrap();
+            let errors = rgb.chunks_exact(3).enumerate().filter(|&(i, px)| {
+                let x = i as u32 % (8*s);
+                let y = i as u32 / (8*s);
+                let u = 24*8 + (2*x+1)*4/s;
+                let v = 39*8 + (2*y+1)*4/s;
+                px[0] != sheet.indices[(v*2048+u) as usize]*8
+            }).count();
+            assert_eq!(errors, 0, "scale {s}, y {y}");
+        }
+    }
 
     #[test]
     fn map_panel_and_room_draws_are_isolated() {

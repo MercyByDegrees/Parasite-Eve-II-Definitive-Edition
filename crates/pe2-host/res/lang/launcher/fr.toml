@@ -1,6 +1,10 @@
 # The launcher in French ([general] language = "fr"): each of its English
 # texts -> its translation (a text not here stays in English).
 
+"Map style" = "Style de carte"
+"Redrawn" = "Redessinée"
+"Original (Crisp)" = "Originale (nette)"
+
 "Fast camera changes" = "Changements de caméra rapides"
 "Fast doors" = "Portes rapides"
 "Instant text" = "Texte instantané"

@@ -1,6 +1,10 @@
 # The launcher in Simplified Chinese ([general] language = "zh"): each of its
 # English texts -> its translation (a text not here stays in English).
 
+"Map style" = "地图风格"
+"Redrawn" = "重绘版"
+"Original (Crisp)" = "原版（锐利）"
+
 "Fast camera changes" = "快速切换视角"
 "Fast doors" = "快速开门过场"
 "Instant text" = "对话瞬间显示"

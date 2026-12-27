@@ -445,6 +445,7 @@ struct Settings {
     integer_scaling: bool,
     /// [video] widescreen: the 16:9 view.
     widescreen: bool,
+    original_maps: bool,
     /// [video] hd_fonts.
     hd_fonts: bool,
     /// [video] graphics_api: "auto", "vulkan" or "opengl".
@@ -528,6 +529,7 @@ impl Settings {
             crt: flag("video", "crt", false),
             integer_scaling: flag("video", "integer_scaling", false),
             widescreen: enhancement("video", "widescreen"),
+            original_maps: flag("video", "original_maps", false),
             hd_fonts: flag("video", "hd_fonts", true),
             graphics_api: get("video", "graphics_api")
                 .and_then(|v| v.as_str())
@@ -633,6 +635,7 @@ impl Settings {
         doc["video"]["crt"] = value(self.crt);
         doc["video"]["integer_scaling"] = value(self.integer_scaling);
         doc["video"]["widescreen"] = value(self.widescreen);
+        doc["video"]["original_maps"] = value(self.original_maps);
         doc["video"]["hd_fonts"] = value(self.hd_fonts);
         doc["video"]["graphics_api"] = value(self.graphics_api.as_str());
         doc["video"]["window_size"] = value(self.window_size.as_str());
@@ -1363,6 +1366,16 @@ impl Launcher {
         let lang = self.lang();
         let (f, e) = (&mut self.focus, &mut self.edit);
         let hi = e.scale > 1;
+        f.choice(
+            ui,
+            lang.t("Map style", "Estilo do mapa"),
+            &mut e.original_maps,
+            &[
+                (false, lang.t("Redrawn", "Redesenhado").to_string()),
+                (true, lang.t("Original (Crisp)", "Original (Nítido)").to_string()),
+            ],
+            hi,
+        );
         f.checkbox(
             ui,
             &mut e.subpixel,
@@ -2395,6 +2408,21 @@ mod tests {
         s.store(&mut doc);
         let saved = Settings::load(&doc);
         assert!(!saved.interpolation && !saved.widescreen && !saved.gameplay.contains(&true));
+    }
+
+    #[test]
+    fn map_style_defaults_to_redrawn_and_round_trips_both_ways() {
+        let mut doc: toml_edit::DocumentMut = EXAMPLE.parse().unwrap();
+        let mut s = Settings::load(&doc);
+        assert!(!s.original_maps);
+        for original in [true, false] {
+            s.original_maps = original;
+            s.store(&mut doc);
+            let saved = doc.to_string();
+            let config: crate::config::Config = toml::from_str(&saved).unwrap();
+            assert_eq!(config.video.original_maps, Some(original));
+            assert_eq!(Settings::load(&saved.parse().unwrap()).original_maps, original);
+        }
     }
 
     #[test]

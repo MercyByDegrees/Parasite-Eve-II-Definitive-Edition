@@ -209,6 +209,149 @@ mod tests {
     fn key() -> [u8; 32] {
         pair().public_key().as_ref().try_into().unwrap()
     }
+
+    #[test]
+    #[ignore = "requires local Worker, candidate directory and installed baseline ZIP fixture"]
+    fn incremental_install_over_loopback() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        let dir = PathBuf::from(std::env::var_os("PE2_CANDIDATE_DIR").unwrap());
+        let mut raw = fs::read(dir.join("descriptor.unsigned")).unwrap();
+        raw.extend_from_slice(pair().sign(&raw).as_ref());
+        let target = Release::parse(raw, &key()).unwrap();
+        let home = PathBuf::from(std::env::var_os("PE2_INCREMENTAL_QA").unwrap());
+        assert_eq!(home.file_name().unwrap(), "incremental-qa");
+        let base = Release::baseline();
+        assert!(target.newer_than(&base));
+        assert_eq!(Release::current(&home).sha, base.sha);
+        assert!(!target.path(&home).exists());
+        index(&base.path(&home), &base).unwrap();
+        let mut mock = Command::new("node")
+            .arg(std::env::var_os("PE2_WORKER_FIXTURE").unwrap())
+            .arg(&dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn().unwrap();
+        let mut input = mock.stdin.take().unwrap();
+        writeln!(input, "{}", "ab".repeat(32)).unwrap();
+        let mut lines = io::BufReader::new(mock.stdout.take().unwrap()).lines();
+        let port = lines.next().unwrap().unwrap().parse::<u16>().unwrap();
+        let origin = format!("http://127.0.0.1:{port}");
+        let agent: ureq::Agent = ureq::Agent::config_builder().proxy(None).build().into();
+        let stop = AtomicBool::new(false);
+        let total = AtomicU64::new(0);
+        let saved = AtomicU64::new(0);
+        let pause = |n, size| {
+            total.store(size, Ordering::Relaxed);
+            saved.store(n, Ordering::Relaxed);
+            if n >= 8 * 1024 * 1024 {
+                stop.store(true, Ordering::Relaxed);
+            }
+        };
+        let idle = |_, _| {};
+        let result = delivery::transfer(&target, &agent, &origin, &[0xab; 32], &home, &stop, &pause, &idle);
+        assert!(result.unwrap_err().contains("paused"));
+        let planned = total.load(Ordering::Relaxed);
+        assert!(planned > 0 && planned < target.size);
+        assert!(!target.path(&home).exists());
+        assert_eq!(Release::current(&home).sha, base.sha);
+        stop.store(false, Ordering::Relaxed);
+        let remaining = planned - saved.load(Ordering::Relaxed);
+        assert!(remaining < planned);
+        let completed = AtomicU64::new(0);
+        let report = |n, size| {
+            assert_eq!(size, remaining, "ineffective resume or unexpected full chunk retry");
+            assert!(n <= size);
+            completed.store(n, Ordering::Relaxed);
+        };
+        delivery::transfer(&target, &agent, &origin, &[0xab; 32], &home, &stop, &report, &idle).unwrap();
+        assert_eq!(completed.load(Ordering::Relaxed), remaining);
+        println!("Payload received {planned}, including {remaining} after resume");
+        writeln!(input, "stats").unwrap();
+        let stats = lines.next().unwrap().unwrap();
+        println!("Worker requested bytes, requests, layout bytes: {stats}");
+        // One interrupted request per parallel worker may have been billed
+        // for its entire range even though only a prefix reached the client.
+        let requested = stats.split_whitespace().next().unwrap().parse::<u64>().unwrap();
+        assert!((planned..=planned + CHUNK * 8).contains(&requested));
+        drop(input);
+        assert!(mock.wait().unwrap().success());
+        target.activate(&home).unwrap();
+        assert_eq!(Release::current_with_key(&home, &key()).sha, target.sha);
+        assert_eq!(Release::current(&home).sha, base.sha);
+        assert!(base.path(&home).is_file());
+    }
+
+    #[test]
+    #[ignore = "requires PE2_CANDIDATE_DIR with descriptor.unsigned and PE2_ORIGINAL_ZIP"]
+    fn lossless_repack_matches_original() {
+        let dir = PathBuf::from(std::env::var_os("PE2_CANDIDATE_DIR").unwrap());
+        let source = PathBuf::from(std::env::var_os("PE2_ORIGINAL_ZIP").unwrap());
+        // Test the candidate before release signing. The test signature exists only in memory.
+        let mut raw = fs::read(dir.join("descriptor.unsigned")).unwrap();
+        raw.extend_from_slice(pair().sign(&raw).as_ref());
+        let release = Release::parse(raw, &key()).unwrap();
+        let path = dir.join(format!("PE2DE-HD-{}.zip", release.version()));
+        let mount = Mount::load(&path, &release).unwrap();
+        let mut file = io::BufReader::new(File::open(&path).unwrap());
+        let mut buf = vec![0; CHUNK as usize];
+        let mut whole = Sha256::new();
+        let mut remaining = release.size;
+        for hash in &release.chunks {
+            let chunk = &mut buf[..remaining.min(CHUNK) as usize];
+            file.read_exact(chunk).unwrap();
+            assert_eq!(&format!("{:x}", Sha256::digest(&*chunk)), hash);
+            whole.update(&*chunk);
+            remaining -= chunk.len() as u64;
+        }
+        assert_eq!(remaining, 0);
+        assert_eq!(format!("{:x}", whole.finalize()), release.sha);
+
+        let (zip, manifest) = index(&path, &release).unwrap();
+        let header = format!("PE2DE-HD\t{}\n", release.version());
+        let (items, _) = assets(Some(&zip), &manifest, &header).unwrap();
+        let mut original = Archive::new(io::BufReader::new(File::open(source).unwrap())).unwrap();
+        assert_eq!(original.len(), items.len() + 1);
+        let mut changed = 0;
+        for item in items {
+            let name = item.path.to_str().unwrap().replace('\\', "/");
+            let mut logical = item.path;
+            if name.ends_with(".webp") {
+                logical.set_extension("png");
+            }
+            let (base, len) = mount.entries[&logical];
+            let mut reader = Reader { file: mount.file.clone(), base, len, pos: 0 };
+            let mut hash = Sha256::new();
+            io::copy(&mut reader, &mut hash).unwrap();
+            assert_eq!(format!("{:x}", hash.finalize()), item.hash, "{name}");
+            if let Ok(mut old) = original.by_name(&name) {
+                let mut hash = Sha256::new();
+                io::copy(&mut old, &mut hash).unwrap();
+                assert_eq!(format!("{:x}", hash.finalize()), item.hash, "{name}");
+                continue;
+            }
+            assert!(name.ends_with(".webp") && !name.ends_with(".idx.webp"), "{name}");
+            let old = original.by_name(&logical.to_str().unwrap().replace('\\', "/")).unwrap();
+            let png = crate::mods::decode_png(old, true).unwrap();
+            reader.rewind().unwrap();
+            let mut bytes = Vec::new();
+            reader.read_to_end(&mut bytes).unwrap();
+            assert_eq!(bytes.get(8..16), Some(&b"WEBPVP8L"[..]), "{name}");
+            let (rgba, w, h) = crate::splash::decode(&bytes).unwrap();
+            assert_eq!((w, h), (png.width, png.height), "{name}");
+            assert!(png.rgba == rgba, "{name}");
+            changed += 1;
+            if changed % 500 == 0 {
+                println!("Verified {changed} WebP conversions");
+            }
+        }
+        // A later staging archive may already contain only lossless WebP and exempt PNGs.
+        let expected = fs::read_to_string(dir.join("updates.tsv")).unwrap().lines().count();
+        assert_eq!(changed, expected, "unexpected number of image conversions");
+        println!("{} entries verified, {changed} pixel-identical conversions", mount.entries.len());
+    }
+
     fn record(version: &str, data: &[u8], manifest: &[u8]) -> Vec<u8> {
         let sha = Sha256::digest(data);
         let mut bytes =

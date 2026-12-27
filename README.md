@@ -19,13 +19,14 @@ Aya’s story, the original combat, puzzles and single-player progression guide 
 
 [Download the Windows launcher](https://github.com/MercyByDegrees/Parasite-Eve-II-Definitive-Edition/releases/latest/download/PE2DE-windows-x86.zip) or use the [website mirror](https://pe2de.com/). Extract the ZIP into a writable folder, keep the licenses folder beside PE2DE.exe and open PE2DE.exe. Choose your two original US disc images in Setup. The Definitive Pack is required to play. Select **Download Definitive Pack** or browse for an existing pack ZIP, then select **Finish** after verification. Interrupted downloads can resume.
 
-The launcher checks for pack and launcher updates separately. **Update pack** verifies the new archive before switching versions. **Update launcher** checks the signed download, replaces the executable and license files, and restarts the launcher. Your settings, memory cards and pack stay in place. No account is required.
+The launcher checks for pack and launcher updates separately. **Update pack** reuses unchanged files from the installed pack when available. It builds a second archive and verifies it before switching versions. Allow enough free space for both archives. **Update launcher** checks the signed download, replaces the executable and license files, and restarts the launcher. Your settings, memory cards and pack stay in place. No account is required.
 
 ## Enhancements
 
 - **Faster camera cuts.** As Aya moves, the game preloads nearby HD backgrounds and caches them at display size. That gives the next shot a head start even on your first trip through a room.
 - **Faster doors.** The next room can load while the door sound plays. Both speed options let the PC skip PlayStation-era CPU, disc and image decoding delays during loading. Timed scenes keep their pacing so the action stays in sync with the music, including the Brahman intro.
 - **HD artwork and menus.** The renderer supports replacement backgrounds, foregrounds, character and creature textures, and movies. We’ve also worked on redrawn maps, key item renders, Parasite Energy icons and HUD elements.
+- **Map style.** At internal resolutions above 1×, choose **Redrawn** (default) or **Original (Crisp)** under **Enhancements** to keep the PlayStation map artwork.
 - **Controls and launcher.** Native DualSense support and a choice of two launcher themes, **Nocturne** and **Afterimage**. The launcher falls back to text when the cover art is absent.
 
 ### Discord Rich Presence

@@ -1,6 +1,10 @@
 # The launcher in German ([general] language = "de"): each of its English
 # texts -> its translation (a text not here stays in English).
 
+"Map style" = "Kartenstil"
+"Redrawn" = "Neu gezeichnet"
+"Original (Crisp)" = "Original (scharf)"
+
 "Fast camera changes" = "Schnelle Kamerawechsel"
 "Fast doors" = "Schnelle Türen"
 "Instant text" = "Sofortiger Text"

@@ -236,10 +236,12 @@ impl Launcher {
             };
             let action = match phase {
                 Operation::Verify => lang.t("Verifying", "Verificando"),
+                Operation::Install if n == total && self.hd_installed => lang.t("Copying pack", "Copiando pacote"),
                 Operation::Install => lang.t("Downloading", "Baixando"),
                 Operation::Import => lang.t("Copying pack", "Copiando pacote"),
             };
-            let label = if total == 0 {
+            let finishing = phase == Operation::Install && n == total && self.hd_installed;
+            let label = if total == 0 || finishing {
                 format!("{action}…")
             } else {
                 format!(
@@ -249,7 +251,7 @@ impl Launcher {
                     total as f64 / 1073741824.
                 )
             };
-            ui.add(egui::ProgressBar::new(n as f32 / total.max(1) as f32).text(label));
+            ui.add(egui::ProgressBar::new(n as f32 / total.max(1) as f32).text(label).animate(finishing));
             if let Some(eta) = eta {
                 ui.label(eta);
             }

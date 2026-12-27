@@ -1,6 +1,10 @@
 # The launcher in Spanish ([general] language = "es"): each of its English
 # texts -> its translation (a text not here stays in English).
 
+"Map style" = "Estilo del mapa"
+"Redrawn" = "Redibujado"
+"Original (Crisp)" = "Original (nítido)"
+
 "Fast camera changes" = "Cambios de cámara rápidos"
 "Fast doors" = "Puertas rápidas"
 "Instant text" = "Texto instantáneo"

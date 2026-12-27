@@ -162,6 +162,8 @@ pub struct Video {
     /// The 16:9 view: the scene enlarged to fill 16:9 in the
     /// field, the interface in a 4:3 frame in the middle (default on).
     pub widescreen: Option<bool>,
+    /// Use the console's point-sampled GPS art and markers instead of the redrawn set.
+    pub original_maps: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
