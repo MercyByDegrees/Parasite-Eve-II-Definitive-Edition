@@ -5,3 +5,4 @@ snapshot/** linguist-generated=true
 
 /crates/pe2-host/src/pack_store/*.release binary
 /crates/pe2-host/src/pack_store/pack-public.ed25519 binary
+/crates/pe2-host/src/launcher-public.ed25519 binary

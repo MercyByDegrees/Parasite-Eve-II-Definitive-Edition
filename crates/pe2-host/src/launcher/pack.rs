@@ -53,7 +53,7 @@ impl Launcher {
         match check.try_recv() {
             Ok(next) => {
                 // Keep Exit selected if the new row arrives during navigation.
-                if self.screen == super::Screen::Main && self.menu_focus == 4 {
+                if self.screen == super::Screen::Main && self.menu_focus >= 4 {
                     self.menu_focus += 1;
                 }
                 self.saved_download = crate::pack_store::saved_bytes(Some(&next));

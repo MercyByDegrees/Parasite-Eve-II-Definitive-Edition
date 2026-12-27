@@ -15,6 +15,7 @@ mod hd_pack;
 mod pack_store;
 mod icon;
 mod launcher;
+mod launcher_update;
 mod logfile;
 mod mods;
 mod paths;
@@ -407,6 +408,9 @@ fn show_error(text: &str) {
 }
 
 fn main() -> ExitCode {
+    if let Some(code) = launcher_update::entry() {
+        return code;
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--dualsense-check")) {
         return dualsense::check();
     }

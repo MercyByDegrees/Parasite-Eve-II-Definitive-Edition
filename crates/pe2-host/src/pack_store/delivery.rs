@@ -386,3 +386,32 @@ fn local_delivery() {
     drop(mock.stdin.take());
     mock.wait().unwrap();
 }
+
+// Explicit release smoke test. Run only with an isolated home and a real disc pair.
+#[cfg(test)]
+#[test]
+#[ignore = "downloads and installs the current full pack into a dedicated QA home"]
+fn live_pack_install() {
+    let root = std::env::var_os("PE2_HOME").unwrap();
+    assert_eq!(Path::new(&root), crate::paths::user_dir());
+    assert_eq!(Path::new(&root).file_name().unwrap(), "live-install");
+    let config = std::fs::read_to_string(std::env::var_os("PE2_TEST_CONFIG").unwrap()).unwrap();
+    let doc = config.parse::<toml_edit::DocumentMut>().unwrap();
+    let paths = ["disc1", "disc2"].map(|k| doc["discs"][k].as_str().unwrap().to_string());
+    let release = catalog::latest(origin().unwrap()).expect("no verified online release");
+    let version = release.version();
+    let result = download(
+        Some(release),
+        paths,
+        &AtomicBool::new(false),
+        |n, size| {
+            if n % (CHUNK * 20) == 0 || n == size {
+                eprintln!("{n} of {size}");
+            }
+        },
+        |_, _| {},
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert!(installed());
+    assert_eq!(current().version(), version);
+}

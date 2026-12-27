@@ -276,6 +276,7 @@ enum Icon {
     Controls,
     Setup,
     PackUpdate,
+    LauncherUpdate,
     Exit,
 }
 
@@ -287,7 +288,7 @@ impl Icon {
             Icon::Settings => '\u{E713}',
             Icon::Controls => '\u{E7FC}',
             Icon::Setup => '\u{E7F4}',
-            Icon::PackUpdate => '\u{E896}',
+            Icon::PackUpdate | Icon::LauncherUpdate => '\u{E896}',
             Icon::Exit => '\u{F3B1}',
         }
     }
@@ -329,7 +330,7 @@ impl Icon {
                 painter.line_segment([p(0.0, 4.5), p(0.0, 8.0)], line);
                 painter.line_segment([p(-5.0, 8.5), p(5.0, 8.5)], line);
             }
-            Icon::PackUpdate => {
+            Icon::PackUpdate | Icon::LauncherUpdate => {
                 painter.line_segment([p(0., -9.), p(0., 5.)], line);
                 painter.line(vec![p(-6., -1.), p(0., 5.), p(6., -1.)], line);
                 painter.line_segment([p(-9., 9.), p(9., 9.)], line);
@@ -745,6 +746,9 @@ struct Launcher {
     install_job: Option<InstallJob>,
     hd_progress: Option<PackProgress>,
     update_check: Option<std::sync::mpsc::Receiver<crate::pack_store::Release>>,
+    launcher_check: Option<std::sync::mpsc::Receiver<crate::launcher_update::Offer>>,
+    launcher_offer: Option<crate::launcher_update::Offer>,
+    launcher_job: Option<std::sync::mpsc::Receiver<Result<PathBuf, String>>>,
     pack_update: Option<crate::pack_store::Release>,
     hd_installed: bool,
     hd_version: String,
@@ -808,6 +812,9 @@ impl Launcher {
             install_job: None,
             hd_progress: None,
             update_check: crate::pack_store::check_installed(),
+            launcher_check: crate::launcher_update::check(),
+            launcher_offer: None,
+            launcher_job: None,
             pack_update: None,
             hd_installed: crate::pack_store::installed(),
             hd_version: crate::pack_store::installed_version(),
@@ -997,7 +1004,7 @@ impl Launcher {
         } else if !enabled {
             text = text.gamma_multiply(0.55);
         }
-        if icon == Icon::PackUpdate && enabled && !lit {
+        if matches!(icon, Icon::PackUpdate | Icon::LauncherUpdate) && enabled && !lit {
             text = if light { Color32::from_rgb(4, 77, 76) } else { Color32::from_rgb(91, 243, 218) };
         }
         let center = pos2(rect.left() + 36.0, rect.center().y);
@@ -1022,7 +1029,7 @@ impl Launcher {
             _ => icon.draw(p, center, ink),
         }
         let mut size = 22.;
-        if icon == Icon::PackUpdate {
+        if matches!(icon, Icon::PackUpdate | Icon::LauncherUpdate) {
             let width = p.layout_no_wrap(label.to_owned(), FontId::proportional(size), text).size().x;
             size *= ((rect.width() - 109.) / width).min(1.);
         }
@@ -1071,6 +1078,11 @@ impl Launcher {
             update_label = format!("{label}  ·  {}", pack.version());
             buttons.push((Icon::PackUpdate, update_label.as_str(), !running));
         }
+        let launcher_label;
+        if let Some(offer) = &self.launcher_offer {
+            launcher_label = format!("{}  ·  {}", lang.t("Update launcher", "Atualizar launcher"), offer.label());
+            buttons.push((Icon::LauncherUpdate, launcher_label.as_str(), !running));
+        }
         buttons.push((Icon::Exit, lang.t("Exit", "Sair"), true));
         // The controller's or keyboard's choice: up and down skip the
         // buttons that are off; Accept (or Enter) presses.
@@ -1093,7 +1105,12 @@ impl Launcher {
             self.menu_focus = step(self.menu_focus, true);
         }
         let pressed = (self.nav.contains(&Nav::Accept) || keys.2).then_some(self.menu_focus);
-        let row = full.height() * if self.pack_update.is_some() { 0.081 } else { 0.09 };
+        let row = full.height()
+            * match buttons.len() {
+                7 => 0.070,
+                6 => 0.081,
+                _ => 0.09,
+            };
         let menu_width = (full.width() * 0.30).max(260.).min(385.);
         for (k, (icon, label, enabled)) in buttons.into_iter().enumerate() {
             let rect = Rect::from_min_size(pos2(x - menu_width / 2., top + row * k as f32), vec2(menu_width, row));
@@ -1119,6 +1136,12 @@ impl Launcher {
                         self.go(Screen::Setup(0));
                     }
                     Icon::PackUpdate => self.begin_update(ui.ctx()),
+                    Icon::LauncherUpdate => {
+                        if let Some(offer) = self.launcher_offer.clone() {
+                            self.message = None;
+                            self.launcher_job = Some(crate::launcher_update::start(offer));
+                        }
+                    }
                     Icon::Exit => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
                 }
             }
@@ -1921,6 +1944,42 @@ impl eframe::App for Launcher {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let window = window_handle(frame);
         self.poll_pack_update();
+        if let Some(rx) = &self.launcher_check {
+            use std::sync::mpsc::TryRecvError;
+            match rx.try_recv() {
+                Ok(offer) => {
+                    if self.screen == Screen::Main && self.menu_focus == 4 + usize::from(self.pack_update.is_some()) {
+                        self.menu_focus += 1;
+                    }
+                    self.launcher_offer = Some(offer);
+                    self.launcher_check = None;
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => self.launcher_check = None,
+            }
+        }
+        if let Some(job) = &self.launcher_job {
+            use std::sync::mpsc::TryRecvError;
+            let result = match job.try_recv() {
+                Ok(result) => result.and_then(|path| crate::launcher_update::launch(&path).map_err(|e| e.to_string())),
+                Err(TryRecvError::Empty) => {
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(80));
+                    ui.centered_and_justified(|ui| {
+                        ui.heading("Downloading and verifying the launcher… PE2DE will restart.");
+                    });
+                    return;
+                }
+                Err(TryRecvError::Disconnected) => Err("Launcher download interrupted.".to_owned()),
+            };
+            self.launcher_job = None;
+            match result {
+                Ok(()) => {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    return;
+                }
+                Err(e) => self.message = Some(e),
+            }
+        }
         // The CJK font, once Simplified Chinese is chosen or saved.
         if self.cjk.is_none() && (self.edit.language == Lang::Zh || self.saved.language == Lang::Zh) {
             let (_, found) = add_fonts(ui.ctx(), true);
@@ -2003,6 +2062,7 @@ impl eframe::App for Launcher {
                     });
             });
         }
+        crate::launcher_update::ready();
         self.debug_shot(ui.ctx());
     }
 }
