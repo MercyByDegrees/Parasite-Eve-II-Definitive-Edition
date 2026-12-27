@@ -39,11 +39,13 @@ fn ensure_storage(home: &Path) -> Result<(), String> {
 fn current() -> Release {
     Release::current(crate::paths::user_dir())
 }
+#[cfg(test)]
 fn archive_path() -> PathBuf {
     current().installed_path(crate::paths::user_dir())
 }
 pub fn installed() -> bool {
-    archive_path().is_file()
+    let release = current();
+    index(&release.installed_path(crate::paths::user_dir()), &release).is_ok()
 }
 pub fn installed_version() -> String {
     current().version()
@@ -57,15 +59,22 @@ struct Mount {
     file: Shared,
     entries: BTreeMap<PathBuf, (u64, u64)>,
 }
+// Check the signed release's size and manifest without hashing 10 GB or
+// keeping an archive handle open in the launcher while it installs updates.
+fn index(path: &Path, release: &Release) -> Result<(Archive, String), String> {
+    let (file, _) = open_asset(path)?.ok_or("Definitive Pack missing.")?;
+    if file.metadata().map_err(invalid)?.len() != release.size {
+        return Err(invalid("incorrect download length"));
+    }
+    let mut zip = Archive::new(io::BufReader::new(file)).map_err(invalid)?;
+    let manifest = read_manifest(&mut zip, &release.manifest)?;
+    Ok((zip, manifest))
+}
+
 impl Mount {
     fn load(path: &Path, release: &Release) -> Result<Self, String> {
-        let (size, pin) = (release.size, release.manifest.as_str());
-        let (file, _) = open_asset(path)?.ok_or("Definitive Pack missing.")?;
-        if file.metadata().map_err(invalid)?.len() != size {
-            return Err(invalid("incorrect download length"));
-        }
-        let mut zip = Archive::new(io::BufReader::new(file)).map_err(invalid)?;
-        let manifest = read_manifest(&mut zip, pin)?;
+        let size = release.size;
+        let (mut zip, manifest) = index(path, release)?;
         let (assets, _) = assets(Some(&zip), &manifest, &format!("PE2DE-HD\t{}\n", release.version()))?;
         let mut entries = BTreeMap::new();
         for asset in assets {
@@ -118,6 +127,12 @@ fn verify_file(path: &Path, release: &Release, report: impl Fn(u64, u64)) -> Res
     }
     Ok(format!("Definitive Pack {} verified. {} files.", release.version(), mount.entries.len()))
 }
+// Game process only. A successful check retains the exact mounted archive
+// that subsequent asset lookups will read, including for direct --play.
+pub fn ready_to_play() -> bool {
+    mounted().is_some()
+}
+
 fn mounted() -> Option<&'static Mount> {
     static PACK: OnceLock<Option<Mount>> = OnceLock::new();
     PACK.get_or_init(|| {

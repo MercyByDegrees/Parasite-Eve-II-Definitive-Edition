@@ -16,7 +16,7 @@ Aya’s story, the original combat, puzzles and single-player progression guide 
 
 ## Install on Windows
 
-[Download the Windows launcher](https://github.com/MercyByDegrees/Parasite-Eve-II-Definitive-Edition/releases/latest/download/PE2DE-windows-x86.zip) or use the [website mirror](https://pe2de.com/). Extract the ZIP into a writable folder, keep the licenses folder beside PE2DE.exe and open PE2DE.exe. Choose your two original US disc images in Setup. Select **Download Definitive Pack** for the HD artwork, or browse for a pack you already have. Interrupted downloads can resume.
+[Download the Windows launcher](https://github.com/MercyByDegrees/Parasite-Eve-II-Definitive-Edition/releases/latest/download/PE2DE-windows-x86.zip) or use the [website mirror](https://pe2de.com/). Extract the ZIP into a writable folder, keep the licenses folder beside PE2DE.exe and open PE2DE.exe. Choose your two original US disc images in Setup. The Definitive Pack is required to play. Select **Download Definitive Pack** or browse for an existing pack ZIP, then select **Finish** after verification. Interrupted downloads can resume.
 
 The launcher checks for pack and launcher updates separately. **Update pack** verifies the new archive before switching versions. **Update launcher** checks the signed download, replaces the executable and license files, and restarts the launcher. Your settings, memory cards and pack stay in place. No account is required.
 

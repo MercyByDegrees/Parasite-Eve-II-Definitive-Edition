@@ -497,6 +497,14 @@ fn main() -> ExitCode {
         }
         return ExitCode::FAILURE;
     }
+    if !extract && !tests && !pack_store::ready_to_play() {
+        let problem = "The Definitive Pack is required. Open PE2DE Setup to install or repair it.";
+        eprintln!("pe2: {problem}");
+        if !unattended {
+            show_error(problem);
+        }
+        return ExitCode::FAILURE;
+    }
     let disc1 = &mut discs[0];
     let (exe_name, exe) = match disc::iso9660::boot_executable(disc1.as_mut()) {
         Ok(found) => found,

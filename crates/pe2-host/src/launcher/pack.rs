@@ -1,6 +1,7 @@
 //! First-run pack choice and maintenance share one worker and progress display.
 use super::{Launcher, accent, egui};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Operation {
@@ -9,10 +10,54 @@ pub(super) enum Operation {
     Verify,
 }
 
+struct Progress {
+    phase: Operation,
+    done: u64,
+    total: u64,
+    sample: Option<(Instant, u64)>,
+    speed: f64,
+}
+
+impl Progress {
+    fn new(phase: Operation) -> Self {
+        Self { phase, done: 0, total: 0, sample: None, speed: 0. }
+    }
+
+    fn update(&mut self, phase: Operation, n: u64, total: u64) {
+        // Exclude time spent verifying and bytes already on disk.
+        if phase != self.phase || n < self.done {
+            *self = Self::new(phase);
+        }
+        self.done = n;
+        self.total = total;
+        if phase != Operation::Install {
+            return;
+        }
+        let now = Instant::now();
+        let (last, bytes) = *self.sample.get_or_insert((now, n));
+        let dt = now.duration_since(last).as_secs_f64();
+        if dt >= 0.75 {
+            let rate = (n - bytes) as f64 / dt;
+            self.speed = if self.speed == 0. { rate } else { self.speed * 0.65 + rate * 0.35 };
+            self.sample = Some((now, n));
+        }
+    }
+
+    fn estimate(&self) -> Option<String> {
+        if self.speed <= 0. || self.done >= self.total || self.sample?.0.elapsed().as_secs() >= 4 {
+            return None;
+        }
+        let secs = ((self.total - self.done) as f64 / self.speed).ceil() as u64;
+        let rate = self.speed / 1e6;
+        let rate = if rate < 1. { format!("{:.0} kB/s", rate * 1000.) } else { format!("{rate:.1} MB/s") };
+        Some(format!("{rate}   ·   ETA {}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60))
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct PackProgress {
     operation: Operation,
-    bytes: Arc<Mutex<(Operation, u64, u64)>>,
+    bytes: Arc<Mutex<Progress>>,
     stop: Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -121,14 +166,14 @@ impl Launcher {
         };
         let job = Arc::new(Mutex::new(None));
         let (done, ctx) = (job.clone(), ctx.clone());
-        let bytes = Arc::new(Mutex::new((action, 0, 0)));
+        let bytes = Arc::new(Mutex::new(Progress::new(action)));
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.hd_progress = Some(PackProgress { operation: action, bytes: bytes.clone(), stop: stop.clone() });
         let discs = self.edit.discs.clone();
         let target = self.pack_update.clone();
         std::thread::spawn(move || {
             let result = std::panic::catch_unwind(|| {
-                let report = |n, total| *bytes.lock().unwrap() = (action, n, total);
+                let report = |n, total| bytes.lock().unwrap().update(action, n, total);
                 match action {
                     Operation::Verify => crate::pack_store::verify(report),
                     Operation::Import => crate::pack_store::import_zip(
@@ -136,10 +181,10 @@ impl Launcher {
                         target.as_ref(),
                         &stop,
                         report,
-                        |n, total| *bytes.lock().unwrap() = (Operation::Verify, n, total),
+                        |n, total| bytes.lock().unwrap().update(Operation::Verify, n, total),
                     ),
                     Operation::Install => crate::pack_store::download(target, discs, &stop, report, |n, total| {
-                        *bytes.lock().unwrap() = (Operation::Verify, n, total)
+                        bytes.lock().unwrap().update(Operation::Verify, n, total)
                     }),
                 }
             })
@@ -151,7 +196,7 @@ impl Launcher {
         self.install_status = None;
     }
 
-    fn both_discs_ready(&self) -> bool {
+    pub(super) fn both_discs_ready(&self) -> bool {
         self.checks.iter().all(|c| matches!(c, Some(Ok(()))))
     }
 
@@ -173,8 +218,9 @@ impl Launcher {
             self.pack_update = None;
             self.menu_focus = 0;
         }
+        let failed_verify = result.is_err() && self.hd_progress.as_ref().is_some_and(|p| p.operation == Operation::Verify);
         self.hd_progress = None;
-        self.hd_installed = crate::pack_store::installed();
+        self.hd_installed = !failed_verify && crate::pack_store::installed();
         self.hd_version = crate::pack_store::installed_version();
         self.saved_download = crate::pack_store::saved_bytes(self.pack_update.as_ref());
         self.install_status = Some(result);
@@ -184,7 +230,10 @@ impl Launcher {
     pub(super) fn pack_controls(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
         if let Some(p) = &self.hd_progress {
-            let (phase, n, total) = *p.bytes.lock().unwrap();
+            let (phase, n, total, eta) = {
+                let progress = p.bytes.lock().unwrap();
+                (progress.phase, progress.done, progress.total, progress.estimate())
+            };
             let action = match phase {
                 Operation::Verify => lang.t("Verifying", "Verificando"),
                 Operation::Install => lang.t("Downloading", "Baixando"),
@@ -201,6 +250,9 @@ impl Launcher {
                 )
             };
             ui.add(egui::ProgressBar::new(n as f32 / total.max(1) as f32).text(label));
+            if let Some(eta) = eta {
+                ui.label(eta);
+            }
             if phase != Operation::Verify
                 && self.focus.button(
                     ui,
@@ -224,8 +276,8 @@ impl Launcher {
                 ));
             } else {
                 ui.label(lang.t(
-                    "Add HD environments, characters, equipment, menus and cinematics.",
-                    "Adicione cenários, personagens, equipamentos, menus e vídeos em HD.",
+                    "Install the Definitive Pack to play. Download it or choose an existing ZIP.",
+                    "Instale o Pacote Definitive para jogar. Baixe ou selecione um ZIP existente.",
                 ));
             }
             ui.add_space(6.);
@@ -290,5 +342,25 @@ impl Launcher {
                 ui.colored_label(color, msg);
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn speed_excludes_resume_bytes_and_resets_on_retry_or_verification() {
+        let mut p = Progress::new(Operation::Install);
+        p.update(Operation::Install, 800_000_000, 900_000_000);
+        assert!(p.estimate().is_none());
+        p.sample = Some((Instant::now() - std::time::Duration::from_secs(1), p.done));
+        p.update(Operation::Install, 810_000_000, 900_000_000);
+        assert!(p.speed > 0. && p.speed <= 10_000_000.);
+        assert!(p.estimate().unwrap().contains("MB/s"));
+        p.update(Operation::Install, 805_000_000, 900_000_000);
+        assert!(p.estimate().is_none());
+        p.update(Operation::Verify, 0, 900_000_000);
+        assert!(p.estimate().is_none() && p.sample.is_none());
     }
 }

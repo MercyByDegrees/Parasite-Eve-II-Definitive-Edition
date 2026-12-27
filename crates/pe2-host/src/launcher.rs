@@ -21,6 +21,7 @@ use std::sync::{Arc, OnceLock};
 
 use eframe::egui;
 mod cover;
+mod drag;
 mod pack;
 use pack::PackProgress;
 use cover::{Art, Theme};
@@ -699,6 +700,7 @@ enum Screen {
 type InstallJob = Arc<std::sync::Mutex<Option<Result<String, String>>>>;
 
 struct Launcher {
+    drag_window: Option<isize>,
     file: PathBuf,
     doc: toml_edit::DocumentMut,
     saved: Settings,
@@ -750,6 +752,7 @@ struct Launcher {
     launcher_offer: Option<crate::launcher_update::Offer>,
     launcher_job: Option<std::sync::mpsc::Receiver<Result<PathBuf, String>>>,
     pack_update: Option<crate::pack_store::Release>,
+    saved_disc_ready: bool,
     hd_installed: bool,
     hd_version: String,
     saved_download: u64,
@@ -772,6 +775,15 @@ fn egui_key_name(key: egui::Key) -> Option<String> {
     key_code(&name).map(|_| name)
 }
 
+fn start_screen(disc_one: bool, both_discs: bool, installed: bool) -> Screen {
+    match (disc_one, both_discs, installed) {
+        (false, _, _) => Screen::Setup(0),
+        (true, false, false) => Screen::Setup(1),
+        (true, true, false) => Screen::Setup(4),
+        (true, _, true) => Screen::Main,
+    }
+}
+
 impl Launcher {
     fn new(theme: Theme, art: Option<Art>, icons: bool) -> Launcher {
         let file = crate::config::file_path();
@@ -781,6 +793,7 @@ impl Launcher {
             .unwrap_or_else(|| EXAMPLE.parse().expect("pe2.example.toml parses"));
         let saved = Settings::load(&doc);
         let mut launcher = Launcher {
+            drag_window: None,
             file,
             doc,
             edit: saved.clone(),
@@ -816,6 +829,7 @@ impl Launcher {
             launcher_offer: None,
             launcher_job: None,
             pack_update: None,
+            saved_disc_ready: false,
             hd_installed: crate::pack_store::installed(),
             hd_version: crate::pack_store::installed_version(),
             saved_download: crate::pack_store::saved_bytes(None),
@@ -826,9 +840,7 @@ impl Launcher {
             launcher.xinput = crate::xinput::XInput::open().map(|x| (x, [None; 4]));
         }
         launcher.recheck();
-        if launcher.checks[0].as_ref().is_none_or(|c| c.is_err()) {
-            launcher.screen = Screen::Setup(0);
-        }
+        launcher.screen = start_screen(launcher.saved_disc_ready, launcher.both_discs_ready(), launcher.hd_installed);
         launcher
     }
 
@@ -878,6 +890,9 @@ impl Launcher {
     fn recheck(&mut self) {
         let lang = self.lang();
         self.checks = [0, 1].map(|d| Some(check_disc(&self.edit.discs[d], d, lang)));
+        if self.edit.discs == self.saved.discs {
+            self.saved_disc_ready = matches!(self.checks[0], Some(Ok(())));
+        }
     }
 
     fn save(&mut self) {
@@ -894,6 +909,7 @@ impl Launcher {
         match std::fs::write(&self.file, self.doc.to_string()) {
             Ok(()) => {
                 self.saved = self.edit.clone();
+                self.saved_disc_ready = matches!(self.checks[0], Some(Ok(())));
                 self.message = None;
             }
             Err(e) => self.message = Some(format!("{}: {e}", self.file.display())),
@@ -907,6 +923,13 @@ impl Launcher {
     /// show what went wrong.
     fn play(&mut self, ctx: &egui::Context, window: Option<isize>) {
         crate::dualsense::rumble::cancel_test();
+        if !self.hd_installed || !crate::pack_store::installed() {
+            self.hd_installed = false;
+            self.edit = self.saved.clone();
+            self.recheck();
+            self.go(start_screen(self.saved_disc_ready, self.both_discs_ready(), false));
+            return;
+        }
         let exe = match std::env::current_exe() {
             Ok(e) => e,
             Err(e) => {
@@ -1063,7 +1086,7 @@ impl Launcher {
             );
         }
         let mut buttons = vec![
-            (Icon::Play, lang.t("Play", "Jogar"), ready && !running),
+            (Icon::Play, lang.t("Play", "Jogar"), ready && self.hd_installed && !running),
             (Icon::Settings, lang.t("Settings", "Configurações"), !running),
             (Icon::Controls, lang.t("Controls", "Controles"), !running),
             (Icon::Setup, lang.t("Setup", "Configuração inicial"), !running),
@@ -1150,6 +1173,8 @@ impl Launcher {
             lang.t("Starting the game...", "Iniciando o jogo...")
         } else if running {
             lang.t("The game is running.", "O jogo está rodando.")
+        } else if !self.hd_installed {
+            lang.t("Install the Definitive Pack in Setup.", "Instale o Pacote Definitive na configuração.")
         } else if !ready {
             lang.t("Choose the disc images in Setup.", "Escolha as imagens dos discos na Configuração inicial.")
         } else if self.checks[1].as_ref().is_some_and(|c| c.is_ok()) {
@@ -1424,15 +1449,18 @@ impl Launcher {
             }
         }
         if self.install_job.is_some() { return; }
-        if step == 1 && !self.checks[0].as_ref().is_some_and(|c| c.is_ok()) {
+        let discs_ok = self.both_discs_ready()
+            || (self.hd_installed && matches!(self.checks[0], Some(Ok(()))));
+        if step == 1 && !discs_ok {
             ui.add_space(8.0);
-            ui.label(lang.t(
-                "Disc 1 is needed to go on (disc 2 can be added later).",
-                "O disco 1 é necessário para continuar (o disco 2 pode ser adicionado depois).",
-            ));
+            ui.label(if self.hd_installed {
+                lang.t("Select Disc 1 to continue.", "Selecione o disco 1 para continuar.")
+            } else {
+                lang.t("Both US discs are required to install the Definitive Pack.",
+                       "Os dois discos dos EUA são necessários para instalar o Pacote Definitive.")
+            });
         }
         to_bottom(ui);
-        let discs_ok = self.checks[0].as_ref().is_some_and(|c| c.is_ok());
         let ready = self.saved_ready();
         let mut go = None;
         ui.horizontal(|ui| {
@@ -1448,12 +1476,9 @@ impl Launcher {
                         go = Some(Screen::Setup(step + 1));
                     }
                 }
-            } else {
-                let finish = if self.hd_installed { lang.t("Finish", "Concluir") } else { lang.t("Skip for now", "Pular por enquanto") };
-                if self.focus.button(ui, finish, discs_ok) {
-                    self.save();
-                    if self.message.is_none() { go = Some(Screen::Main); }
-                }
+            } else if self.hd_installed && self.focus.button(ui, lang.t("Finish", "Concluir"), discs_ok) {
+                self.save();
+                if self.message.is_none() { go = Some(Screen::Main); }
             }
             if ready && self.focus.button(ui, lang.t("Cancel", "Cancelar"), true) {
                 self.edit = self.saved.clone();
@@ -1477,9 +1502,9 @@ impl Launcher {
         self.focus.reset();
     }
 
-    /// Whether the saved settings already have a working disc 1.
+    /// Use the last explicit disc check. Setup runs this on every repaint.
     fn saved_ready(&self) -> bool {
-        check_disc(&self.saved.discs[0], 0, self.lang()).is_ok()
+        self.hd_installed && self.saved_disc_ready
     }
 
     /// The Enhancements tab groups the gameplay options.
@@ -1943,6 +1968,12 @@ impl eframe::App for Launcher {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let window = window_handle(frame);
+        if window != self.drag_window {
+            if let Some(hwnd) = window {
+                drag::install(hwnd);
+            }
+            self.drag_window = window;
+        }
         self.poll_pack_update();
         if let Some(rx) = &self.launcher_check {
             use std::sync::mpsc::TryRecvError;
@@ -2292,6 +2323,14 @@ pub fn run() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_pack_routes_to_setup_even_with_saved_discs() {
+        assert!(start_screen(false, false, false) == Screen::Setup(0));
+        assert!(start_screen(true, false, false) == Screen::Setup(1));
+        assert!(start_screen(true, true, false) == Screen::Setup(4));
+        assert!(start_screen(true, true, true) == Screen::Main);
+    }
 
     /// Each language's file translates the same texts, each one the
     /// launcher shows.

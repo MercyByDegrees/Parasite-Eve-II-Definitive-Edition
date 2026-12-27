@@ -70,21 +70,21 @@ fn valid_chunk(f: &mut File, start: u64, length: u64, digest: &str) -> Result<bo
     Ok(n == length && format!("{:x}", h.finalize()) == digest)
 }
 
-fn receive(
+mod ranges;
+
+fn stream(
     release: &Release,
     agent: &ureq::Agent,
     origin: &str,
     key: &[u8; 32],
-    out: &mut File,
     offset: u64,
     stop: &AtomicBool,
-    report: &impl Fn(u64, u64),
+    mut write: impl FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(), String> {
     let (size, sha) = (release.size, release.sha.as_str());
     if stop.load(Ordering::Relaxed) {
         return Err("Download paused.".into());
     }
-    out.seek(SeekFrom::Start(offset)).map_err(invalid)?;
     let end = size.min((offset / CHUNK + 1) * CHUNK);
     let retry = "Download interrupted. Try again to resume.";
     let mut c = agent.get(format!("{origin}/challenge")).call().map_err(|_| "Pack service unavailable.")?;
@@ -114,20 +114,53 @@ fn receive(
         return Err("The server returned an unexpected pack range.".into());
     }
     let mut body = r.body_mut().with_config().limit(end - offset).reader();
-    let mut buf = vec![0; 256 * 1024];
-    let mut done = offset;
-    while done < end {
+    // A TLS read can be tiny. Amortize seeks and progress messages, but
+    // keep the final short block on disconnect or pause.
+    let mut buf = vec![0; 512 * 1024];
+    let mut filled = 0;
+    let mut remaining = end - offset;
+    while remaining > 0 {
         if stop.load(Ordering::Relaxed) {
+            if filled > 0 {
+                write(&buf[..filled])?;
+            }
             return Err("Download paused. Choose Resume to continue.".into());
         }
-        let n = body.read(&mut buf).map_err(|_| retry)?;
+        let n = body.read(&mut buf[filled..]).unwrap_or(0);
         if n == 0 {
+            if filled > 0 {
+                write(&buf[..filled])?;
+            }
             return Err(retry.into());
         }
-        out.write_all(&buf[..n]).map_err(invalid)?;
-        done += n as u64;
-        report(done, size);
+        remaining -= n as u64;
+        filled += n;
+        if filled == buf.len() || remaining == 0 {
+            write(&buf[..filled])?;
+            filled = 0;
+        }
     }
+    Ok(())
+}
+
+#[cfg(test)]
+fn receive(
+    release: &Release,
+    agent: &ureq::Agent,
+    origin: &str,
+    key: &[u8; 32],
+    out: &mut File,
+    mut offset: u64,
+    stop: &AtomicBool,
+    report: &impl Fn(u64, u64),
+) -> Result<(), String> {
+    out.seek(SeekFrom::Start(offset)).map_err(invalid)?;
+    stream(release, agent, origin, key, offset, stop, |data| {
+        out.write_all(data).map_err(invalid)?;
+        offset += data.len() as u64;
+        report(offset, release.size);
+        Ok(())
+    })?;
     out.sync_all().map_err(invalid)
 }
 
@@ -135,7 +168,7 @@ pub fn download(
     offer: Option<Release>,
     paths: [String; 2],
     stop: &AtomicBool,
-    report: impl Fn(u64, u64),
+    report: impl Fn(u64, u64) + Sync,
     checking: impl Fn(u64, u64),
 ) -> Result<String, String> {
     let origin = origin().ok_or("Downloads are not yet available.")?;
@@ -170,7 +203,7 @@ fn transfer(
     key: &[u8; 32],
     home: &Path,
     stop: &AtomicBool,
-    report: &impl Fn(u64, u64),
+    report: &(impl Fn(u64, u64) + Sync),
     checking: &impl Fn(u64, u64),
 ) -> Result<String, String> {
     let size = release.size;
@@ -201,64 +234,8 @@ fn transfer(
     if metadata.len() > size {
         f.set_len(0).map_err(invalid)?
     }
-    let mut previous = previous;
-    let mut buf = vec![0u8; 256 * 1024];
-    if release.chunks.len() as u64 != size.div_ceil(CHUNK) {
-        return Err(invalid("chunk count"));
-    }
-    for (i, hash) in release.chunks.iter().enumerate() {
-        if stop.load(Ordering::Relaxed) {
-            return Err("Download paused. Choose Resume to continue.".into());
-        }
-        let start = i as u64 * CHUNK;
-        let end = (start + CHUNK).min(size);
-        let len = f.metadata().map_err(invalid)?.len();
-        if len >= end && valid_chunk(&mut f, start, end - start, hash)? {
-            report(end, size);
-            continue;
-        }
-        // Repair healthy ranges from an existing install without downloading them again.
-        if let Some(old) = previous.as_mut()
-            && valid_chunk(old, start, end - start, hash)?
-        {
-            old.seek(SeekFrom::Start(start)).map_err(invalid)?;
-            f.seek(SeekFrom::Start(start)).map_err(invalid)?;
-            let mut left = end - start;
-            while left > 0 {
-                let n = left.min(buf.len() as u64) as usize;
-                old.read_exact(&mut buf[..n]).map_err(invalid)?;
-                f.write_all(&buf[..n]).map_err(invalid)?;
-                left -= n as u64;
-            }
-            report(end, size);
-            continue;
-        }
-        // A partial tail can be resumed at the exact byte. A damaged complete
-        // range needs only that range fetched again, even after a restart.
-        let mut offset = if len >= end { start } else { len.max(start) };
-        for attempt in 0..3 {
-            match receive(release, agent, origin, key, &mut f, offset, stop, report) {
-                Ok(()) if valid_chunk(&mut f, start, end - start, hash)? => break,
-                Ok(()) if attempt < 2 => offset = start,
-                Ok(()) => return Err("Download damaged. Resume to retry this chunk.".into()),
-                Err(e)
-                    if attempt < 2
-                        && !stop.load(Ordering::Relaxed)
-                        && (e.starts_with("Download interrupted") || e.starts_with("Pack service")) =>
-                {
-                    offset = f.stream_position().map_err(invalid)?.clamp(start, end);
-                    if offset == end {
-                        offset = start
-                    }
-                    std::thread::sleep(Duration::from_secs(1 << attempt));
-                }
-                Err(e) => return Err(e),
-            }
-        }
-    }
-    f.sync_all().map_err(invalid)?;
+    ranges::fetch(release, agent, origin, key, &mut f, &tmp, previous, stop, report, checking)?;
     drop(f);
-    drop(previous);
     verify_file(&tmp, release, checking)?;
     if stop.load(Ordering::Relaxed) {
         return Err("Installation paused.".into());
@@ -373,12 +350,23 @@ fn local_delivery() {
         assert_eq!(std::fs::read(&target).unwrap(), b"previous");
         let part = partial(&target, &baseline);
         assert!(part.metadata().unwrap().len() > 0);
+        let resume = part.with_extension("resume");
+        let hints = std::fs::read(&resume).unwrap();
+        assert_eq!(hints.len(), baseline.chunks.len() * 8);
+        let (index, prefix) = hints.chunks_exact(8).enumerate().find_map(|(index, b)| {
+            let n = u64::from_le_bytes(b.try_into().unwrap());
+            (n % CHUNK != 0).then_some((index, n))
+        }).expect("at least one incomplete worker should be resumable");
+        assert!(prefix > index as u64 * CHUNK);
         // Simulate a corrupt partial range after closing the launcher.
-        File::options().write(true).open(&part).unwrap().write_all(b"BAD").unwrap();
+        let mut damage = File::options().write(true).open(&part).unwrap();
+        damage.seek(SeekFrom::Start(index as u64 * CHUNK)).unwrap();
+        damage.write_all(b"BAD").unwrap();
+        drop(damage);
         stop.store(false, Ordering::Relaxed);
         transfer(&baseline, &agent, &origin, &key, &dir, &stop, &no_progress, &no_progress).unwrap();
         assert_eq!(target.metadata().unwrap().len(), baseline.size);
-        assert!(!part.exists());
+        assert!(!part.exists() && !resume.exists());
         std::fs::remove_file(target).unwrap();
         std::fs::remove_dir(dir.join(PACK_DIR)).unwrap();
         std::fs::remove_dir(dir).unwrap();
@@ -415,3 +403,6 @@ fn live_pack_install() {
     assert!(installed());
     assert_eq!(current().version(), version);
 }
+
+#[cfg(test)]
+mod bench;
