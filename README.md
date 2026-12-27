@@ -30,8 +30,7 @@ The heart turns yellow at half health and red at a quarter. Hover over the heart
 Rich Presence is on by default. To turn it off, uncheck **Show the game on Discord** in the launcher.
 
 <p align="center">
-  <img src="docs/discord-rich-presence.png" width="520" alt="Discord showing Aya in the Shelter’s B1 Pod Access Tunnel on Normal with 143/155 HP and 101/113 MP"><br>
-  <em>Captured in an earlier build under the name Parasite Eve II PC.</em>
+  <img src="docs/discord-rich-presence.png" width="520" alt="Discord showing Parasite Eve II: Definitive Edition in Bounty mode at the Dryfield Water Tower at night, with 115/115 HP and 43/66 MP">
 </p>
 
 ## Before and after
