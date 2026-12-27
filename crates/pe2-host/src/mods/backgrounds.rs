@@ -287,10 +287,10 @@ pub(super) fn prefetch() -> &'static Hints {
         let mut hints = Hints::default();
         if enabled() {
             for m in installed().into_iter().filter(|m| m.enabled) {
-                if let Ok(text) = std::fs::read_to_string(m.dir.join("prefetch.tsv")) {
+                if let Ok(text) = crate::pack_store::text(m.dir.join("prefetch.tsv")) {
                     hints.add(&text);
                 }
-                if let Ok(text)=std::fs::read_to_string(m.dir.join("views.tsv")){
+                if let Ok(text)=crate::pack_store::text(m.dir.join("views.tsv")){
                     let key=|s:&str|->Option<super::TextureKey>{
                         let (a,b)=s.split_once('-')?;
                         Some((u64::from_str_radix(a,16).ok()?,u64::from_str_radix(b,16).ok()?))
@@ -302,7 +302,7 @@ pub(super) fn prefetch() -> &'static Hints {
                         }
                     }
                 }
-                if let Ok(text) = std::fs::read_to_string(m.dir.join("visible.tsv")) {
+                if let Ok(text) = crate::pack_store::text(m.dir.join("visible.tsv")) {
                     for line in text.lines() {
                         let Some((bg, tex)) = line.split_once(' ') else { continue };
                         let Some((sheet, pal)) = tex.split_once('-') else { continue };

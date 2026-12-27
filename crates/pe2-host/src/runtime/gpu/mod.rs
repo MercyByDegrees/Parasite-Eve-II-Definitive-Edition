@@ -1430,6 +1430,12 @@ pub extern "C" fn pcrt_MoveImage(rect: *const Rect, x: i32, y: i32) -> i32 {
     with_gpu(|g| {
         let st = DrawState::default();
         let (w, h) = (i32::from(rc.w), i32::from(rc.h));
+        if [i32::from(rc.x), i32::from(rc.y), w, h] == crate::mods::stream_art::PLAZA
+            && let Some((key, picture, [sx, sy, sw, sh])) =
+                crate::mods::stream_art::plaza_ready(&g.vram.pixels)
+        {
+            g.hw.upload_picture(&g.vram, sx, sy, sw, sh, key, &picture);
+        }
         g.copy(i32::from(rc.x), i32::from(rc.y), x, y, w, h, &st);
         let vram = &g.vram;
         let source = || {

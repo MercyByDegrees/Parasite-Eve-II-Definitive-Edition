@@ -30,6 +30,7 @@ pub mod fontsheets;
 pub mod glyphmaps;
 pub mod glyphs;
 pub mod indexed;
+#[cfg(test)]
 pub mod install;
 pub mod kit;
 pub mod labels;
@@ -81,16 +82,10 @@ pub fn mods_dir() -> PathBuf {
 
 /// The installed mods, highest priority first (then by folder name).
 pub fn installed() -> Vec<Mod> {
-    let Ok(entries) = std::fs::read_dir(mods_dir()) else { return Vec::new() };
-    let mut mods: Vec<Mod> = entries
-        .flatten()
-        // Not the folders the mods folder keeps for itself (a .zip being
-        // installed: install.rs).
-        .filter(|e| e.path().is_dir() && !e.file_name().to_string_lossy().starts_with('.'))
-        .map(|e| {
-            let dir = e.path();
-            let folder = e.file_name().to_string_lossy().into_owned();
-            let manifest = match std::fs::read_to_string(dir.join("mod.toml")) {
+    let mut mods: Vec<Mod> = crate::pack_store::modules().into_iter()
+        .map(|dir| {
+            let folder = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let manifest = match crate::pack_store::text(dir.join("mod.toml")) {
                 Ok(text) => toml::from_str::<Manifest>(&text).unwrap_or_else(|err| {
                     eprintln!("pe2: mods: {}: {err}", dir.join("mod.toml").display());
                     Manifest::default()
@@ -400,6 +395,7 @@ impl<K: std::hash::Hash + Eq + Copy + Send + Sync + 'static, T: Weight + Send + 
 /// The files in `dir` and the folders inside it, sorted (a name found twice
 /// is the later's).
 pub fn files_under(dir: &Path) -> Vec<PathBuf> {
+    if let Some(paths) = crate::pack_store::files(dir) { return paths; }
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
@@ -648,8 +644,21 @@ pub extern "C" fn pc_above_console() -> i32 {
 /// A PNG as RGBA (any colour type or depth png can expand to 8 bits),
 /// opaque unless `alpha`.
 pub fn read_png(path: &Path, alpha: bool) -> Result<Picture, String> {
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
+    use std::io::{BufRead, Read};
+    let file = crate::pack_store::open(path).map_err(|e| e.to_string())?;
+    let mut reader = std::io::BufReader::new(file);
+    if reader.fill_buf().map_err(|e| e.to_string())?.starts_with(b"RIFF") {
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        let (mut rgba, width, height) = crate::splash::decode(&bytes).ok_or("Invalid WebP background")?;
+        if !alpha { for a in rgba.iter_mut().skip(3).step_by(4) { *a = 255; } }
+        return Ok(Picture { width, height, rgba });
+    }
+    decode_png(reader, alpha)
+}
+
+pub(crate) fn decode_png(source: impl std::io::Read, alpha: bool) -> Result<Picture, String> {
+    let mut decoder = png::Decoder::new(source);
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
     let mut buf = vec![0; reader.output_buffer_size()];

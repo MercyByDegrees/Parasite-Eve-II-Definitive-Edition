@@ -11,6 +11,8 @@ mod lighting;
 mod gamepad;
 mod dualsense;
 mod gfx;
+mod hd_pack;
+mod pack_store;
 mod icon;
 mod launcher;
 mod logfile;
@@ -545,7 +547,7 @@ fn main() -> ExitCode {
     video::start();
     gamepad::start();
     discord::start();
-    // The PE2PC screen first (splash.rs).
+    // Show the Definitive Edition splash before the publisher intro.
     splash::wait();
 
     // SAFETY: memory and thunks are set up by pc_boot_load.

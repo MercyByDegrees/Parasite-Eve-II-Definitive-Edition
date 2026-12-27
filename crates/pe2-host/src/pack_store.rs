@@ -1,0 +1,247 @@
+//! The installed ZIP64 is read in place. Each movie gets an independent,
+//! bounded, seekable reader. Keep the archive handle open through a game session.
+use crate::hd_pack::*;
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::{self, Read, Seek, SeekFrom},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, OnceLock},
+};
+
+mod catalog;
+mod delivery;
+mod local;
+pub use catalog::{Release, check_installed};
+pub use delivery::{available, download, saved_bytes};
+pub use local::import_zip;
+
+const PACK_DIR: &str = "DefinitiveEdition";
+
+/// An optional offline source is kept separate from the verified, mounted ZIP.
+pub fn offline_source_dir(home: &Path) -> PathBuf {
+    home.join(PACK_DIR).join("Install")
+}
+
+// Reads (including the launcher's first-run check) must never create directories.
+fn ensure_storage(home: &Path) -> Result<(), String> {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+    let dir = home.join(PACK_DIR);
+    std::fs::create_dir_all(&dir).map_err(invalid)?;
+    let meta = dir.symlink_metadata().map_err(invalid)?;
+    if !meta.is_dir() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(format!("Expected a regular pack directory: {}", dir.display()));
+    }
+    Ok(())
+}
+
+fn current() -> Release {
+    Release::current(crate::paths::user_dir())
+}
+fn archive_path() -> PathBuf {
+    current().installed_path(crate::paths::user_dir())
+}
+pub fn installed() -> bool {
+    archive_path().is_file()
+}
+pub fn installed_version() -> String {
+    current().version()
+}
+pub fn release_size() -> u64 {
+    current().size
+}
+
+type Shared = Arc<Mutex<File>>;
+struct Mount {
+    file: Shared,
+    entries: BTreeMap<PathBuf, (u64, u64)>,
+}
+impl Mount {
+    fn load(path: &Path, release: &Release) -> Result<Self, String> {
+        let (size, pin) = (release.size, release.manifest.as_str());
+        let (file, _) = open_asset(path)?.ok_or("Definitive Pack missing.")?;
+        if file.metadata().map_err(invalid)?.len() != size {
+            return Err(invalid("incorrect download length"));
+        }
+        let mut zip = Archive::new(io::BufReader::new(file)).map_err(invalid)?;
+        let manifest = read_manifest(&mut zip, pin)?;
+        let (assets, _) = assets(Some(&zip), &manifest, &format!("PE2DE-HD\t{}\n", release.version()))?;
+        let mut entries = BTreeMap::new();
+        for asset in assets {
+            let raw = zip
+                .by_index_with_options(asset.index, zip::read::ZipReadOptions::new().enforce_header_consistency(true))
+                .map_err(invalid)?;
+            let start = raw.data_start().ok_or("Missing member offset")?;
+            if raw.compression() != zip::CompressionMethod::Stored
+                || start.checked_add(asset.size).is_none_or(|end| end > size)
+            {
+                return Err(invalid("expected a seekable member"));
+            }
+            // The existing scene and priority tables use logical PNG names.
+            let mut rel = asset.path;
+            if rel.extension().is_some_and(|e| e == "webp") {
+                rel.set_extension("png");
+            }
+            if entries.insert(rel, (start, asset.size)).is_some() {
+                return Err(invalid("duplicate logical path"));
+            }
+        }
+        Ok(Self { file: Arc::new(Mutex::new(zip.into_inner().into_inner())), entries })
+    }
+}
+
+pub fn verify(report: impl Fn(u64, u64)) -> Result<String, String> {
+    let release = current();
+    verify_file(&release.installed_path(crate::paths::user_dir()), &release, report)
+}
+fn verify_file(path: &Path, release: &Release, report: impl Fn(u64, u64)) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let (size, expected) = (release.size, &release.sha);
+    let mount = Mount::load(path, release)?;
+    let mut f = mount.file.lock().unwrap();
+    f.rewind().map_err(invalid)?;
+    let mut hash = Sha256::new();
+    let mut buf = vec![0; 1024 * 1024];
+    let mut done = 0;
+    loop {
+        let n = f.read(&mut buf).map_err(invalid)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buf[..n]);
+        done += n as u64;
+        report(done, size);
+    }
+    if done != size || format!("{:x}", hash.finalize()) != *expected {
+        return Err(invalid("checksum mismatch. Run Update / Repair."));
+    }
+    Ok(format!("Definitive Pack {} verified. {} files.", release.version(), mount.entries.len()))
+}
+fn mounted() -> Option<&'static Mount> {
+    static PACK: OnceLock<Option<Mount>> = OnceLock::new();
+    PACK.get_or_init(|| {
+        let release = current();
+        let path = release.installed_path(crate::paths::user_dir());
+        if !path.is_file() {
+            return None;
+        }
+        Mount::load(&path, &release).map_err(|err| eprintln!("Definitive Pack: {err}")).ok()
+    })
+    .as_ref()
+}
+fn lookup(path: &Path) -> Option<(&'static Mount, &Path)> {
+    let m = mounted()?;
+    let rel = path.strip_prefix(crate::paths::user_dir()).ok()?;
+    match rel.iter().next()?.to_str()? {
+        "mods" | "cast" | "weapons" | "maps" | "ui" | "models" | "effects" | "launcher" | "aya.png"
+        | "aya-outfit.png" | "m4a1.png" => Some((m, rel)),
+        _ => None,
+    }
+}
+pub fn files(dir: &Path) -> Option<Vec<PathBuf>> {
+    let (m, rel) = lookup(dir)?;
+    let root = crate::paths::user_dir();
+    Some(
+        m.entries
+            .range(rel.to_path_buf()..)
+            .take_while(|(p, _)| p.starts_with(rel))
+            .map(|(p, _)| root.join(p))
+            .collect(),
+    )
+}
+pub fn modules() -> Vec<PathBuf> {
+    let dir = crate::mods::mods_dir();
+    if let Some(paths) = files(&dir) {
+        return paths
+            .into_iter()
+            .filter(|p| p.ends_with("mod.toml"))
+            .map(|mut p| {
+                p.pop();
+                p
+            })
+            .collect();
+    }
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir() && !e.file_name().to_string_lossy().starts_with('.'))
+        .map(|e| e.path())
+        .collect()
+}
+pub fn is_file(path: &Path) -> bool {
+    lookup(path).map_or_else(|| path.is_file(), |(m, rel)| m.entries.contains_key(rel))
+}
+pub fn is_dir(path: &Path) -> bool {
+    lookup(path).map_or_else(
+        || path.is_dir(),
+        |(m, rel)| m.entries.range(rel.to_path_buf()..).next().is_some_and(|(p, _)| p.starts_with(rel) && p != rel),
+    )
+}
+pub struct Reader {
+    file: Shared,
+    base: u64,
+    len: u64,
+    pos: u64,
+}
+impl Reader {
+    pub fn len(&self) -> u64 {
+        self.len
+    }
+}
+pub fn open(path: impl AsRef<Path>) -> io::Result<Reader> {
+    let path = path.as_ref();
+    let (file, base, len) = if let Some((m, rel)) = lookup(path) {
+        let &(base, len) = m.entries.get(rel).ok_or(io::ErrorKind::NotFound)?;
+        (m.file.clone(), base, len)
+    } else {
+        let file = File::open(path)?;
+        let len = file.metadata()?.len();
+        (Arc::new(Mutex::new(file)), 0, len)
+    };
+    Ok(Reader { file, base, len, pos: 0 })
+}
+pub fn read(p: impl AsRef<Path>) -> io::Result<Vec<u8>> {
+    let mut f = open(p)?;
+    let mut data = Vec::with_capacity(f.len.min(8 << 20) as usize);
+    f.read_to_end(&mut data)?;
+    Ok(data)
+}
+pub fn text(p: impl AsRef<Path>) -> io::Result<String> {
+    String::from_utf8(read(p)?).map_err(|_| io::ErrorKind::InvalidData.into())
+}
+impl Read for Reader {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        let n = self.len.saturating_sub(self.pos).min(b.len() as u64) as usize;
+        if n == 0 {
+            return Ok(0);
+        }
+        let mut f = self.file.lock().unwrap();
+        f.seek(SeekFrom::Start(self.base + self.pos))?;
+        let count = f.read(&mut b[..n])?;
+        self.pos += count as u64;
+        Ok(count)
+    }
+}
+impl Seek for Reader {
+    fn seek(&mut self, from: SeekFrom) -> io::Result<u64> {
+        self.pos = match from {
+            SeekFrom::Start(n) => Some(n),
+            SeekFrom::End(n) => self.len.checked_add_signed(n),
+            SeekFrom::Current(n) => self.pos.checked_add_signed(n),
+        }
+        .ok_or(io::ErrorKind::InvalidInput)?;
+        Ok(self.pos)
+    }
+}
+impl symphonia::core::io::MediaSource for Reader {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+    fn byte_len(&self) -> Option<u64> {
+        Some(self.len)
+    }
+}
+#[cfg(test)]
+mod tests;

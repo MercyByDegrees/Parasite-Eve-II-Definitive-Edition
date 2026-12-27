@@ -1,10 +1,10 @@
-//! Settings from `pe2.toml` in the folder of the player's files (paths.rs;
+//! Settings from `settings/pe2.toml` in the data folder (paths.rs;
 //! see pe2.example.toml). Command-line arguments and
 //! `PE2_*` environment variables take precedence over the file; anything
 //! it leaves out keeps its default. Relative paths in the file are relative
-//! to the file itself.
+//! to the data folder, including for installations migrated from a root-level file.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use serde::Deserialize;
@@ -24,14 +24,14 @@ pub struct Config {
     pub debug: Debug,
 }
 
-/// Quality-of-life changes to how the game plays (all off by default).
+/// Quality-of-life changes to how the game plays.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Gameplay {
     /// Camera changes load their pictures as fast as the PC can, instead of
     /// at the console's disc and decoder speed.
     pub fast_camera_changes: Option<bool>,
-    /// The game starts at the title, without the intro: the PE2PC screen
+    /// The game starts at the title, without the intro: the startup splash
     /// (splash.rs), the publisher's picture, Squaresoft's logo and the
     /// opening movie.
     pub skip_intro: Option<bool>,
@@ -95,7 +95,7 @@ pub struct Input {
     /// Controller vibration (default on).
     pub vibration: Option<bool>,
     /// The buttons held together for the pause menu: "start_select" (the
-    /// default), "l3_r3" or "off".
+    /// default), "l3_r3", "touchpad" (native DualSense click) or "off".
     pub menu_button: Option<String>,
     /// How far L2 and R2 go before they count as pressed, in percent of
     /// their travel (15-95; default 15).
@@ -159,8 +159,8 @@ pub struct Video {
     /// The picture at whole multiples of its height, with black borders
     /// (graphics card presentation; default off).
     pub integer_scaling: Option<bool>,
-    /// The 16:9 view (experimental): the scene enlarged to fill 16:9 in the
-    /// field, the interface in a 4:3 frame in the middle (default off).
+    /// The 16:9 view: the scene enlarged to fill 16:9 in the
+    /// field, the interface in a 4:3 frame in the middle (default on).
     pub widescreen: Option<bool>,
 }
 
@@ -213,6 +213,7 @@ pub fn deck_mode(setting: &str) -> bool {
 #[serde(default, deny_unknown_fields)]
 pub struct Memcard {
     pub slot1: Option<PathBuf>,
+    pub slot2: Option<PathBuf>,
 }
 
 static CONFIG: OnceLock<Config> = OnceLock::new();
@@ -241,8 +242,9 @@ fn load() -> Config {
     };
     match toml::from_str::<Config>(&text) {
         Ok(mut c) => {
-            let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
-            for p in [&mut c.discs.disc1, &mut c.discs.disc2, &mut c.memcard.slot1].into_iter().flatten() {
+            let base = crate::paths::user_dir();
+            let paths = [&mut c.discs.disc1, &mut c.discs.disc2, &mut c.memcard.slot1, &mut c.memcard.slot2];
+            for p in paths.into_iter().flatten() {
                 if p.is_relative() {
                     *p = base.join(&*p);
                 }

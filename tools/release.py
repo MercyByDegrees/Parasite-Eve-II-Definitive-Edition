@@ -8,17 +8,14 @@ this machine instead, from the decomp's PSX build. For version X.Y.Z:
 1. checks: both trees clean (port and decomp), their commits on GitHub,
    the tag new, crates/pe2-host/Cargo.toml at version X.Y.Z, and the GitHub
    CLI (gh) logged in;
-2. builds: units, the game library, the host and the language importer
-   (release), and their tests;
+2. builds units, the game library, the PE2DE host and its tests;
 3. checks the build carries no game data: the repository
    (check_no_game_data.py) and the exe (check_exe_game_data.py);
-4. packages dist/pe2-pc-port-vX.Y.Z-windows-x86.zip: pe2.exe,
-   pe2-lang-import.exe, the example
-   settings, README, the modding guide, the license, the third-party
-   notices (tools/third_party.py) and the embedded fonts' licenses;
+4. packages PE2DE.exe and its licenses/ folder;
 5. tags the commit vX.Y.Z, pushes the tag and opens a draft release with
    the zip, to review and publish on GitHub.
 
+    python tools/release.py --licenses-only DIR  # stage notices without building or publishing
     python tools/release.py 0.2.0             # all of it
     python tools/release.py 0.2.0 --dry-run   # 1-4 only: no tag, no release
     python tools/release.py 0.2.0 --ci        # on GitHub, for a pushed tag:
@@ -43,34 +40,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DECOMP = ROOT / "decomp"
 TARGET = "i686-pc-windows-msvc"
-EXE = ROOT / "target" / TARGET / "release" / "pe2.exe"
-IMPORTER = EXE.with_name("pe2-lang-import.exe")
+EXE = ROOT / "target" / TARGET / "release" / "PE2DE.exe"
 DIST = ROOT / "dist"
 BRANCH = "main"
 NIGHTLY = "nightly"
-DISCS = ("Needs your own Parasite Eve II (USA) discs: the game reads them at runtime "
-         "(see README.md in the zip).")
-# What goes into the zip: (path in the repository, name in the zip).
-PACKAGE = [
-    (EXE, "pe2.exe"),
-    # Makes language mods from the player's discs of other releases; the
-    # launcher's Mods screen starts it.
-    (IMPORTER, "pe2-lang-import.exe"),
-    (ROOT / "pe2.example.toml", "pe2.example.toml"),
-    # RecompLauncher reads this at the top of the zip to set the game up.
-    (ROOT / "recomplauncher.json", "recomplauncher.json"),
-    (ROOT / "README.md", "README.md"),
-    (ROOT / "docs" / "MODDING.md", "MODDING.md"),
-    (ROOT / "docs" / "STEAM_DECK.md", "STEAM_DECK.md"),
-    (ROOT / "LICENSE", "LICENSE.txt"),
-    # The third-party code pe2.exe is built from (made by package()).
-    (DIST / "THIRD-PARTY-NOTICES.txt", "THIRD-PARTY-NOTICES.txt"),
-    # The fonts pe2.exe embeds: their licenses go with them.
-    (ROOT / "crates" / "pe2-host" / "res" / "fonts" / "LICENSE-DejaVu.txt", "LICENSE-DejaVu.txt"),
-    (ROOT / "crates" / "pe2-host" / "res" / "fonts" / "LICENSE-CourierPrime.txt", "LICENSE-CourierPrime.txt"),
-    (ROOT / "crates" / "pe2-host" / "res" / "fonts" / "LICENSE-Hind.txt", "LICENSE-Hind.txt"),
-    (ROOT / "crates" / "pe2-lang-import" / "res" / "ja" / "OFL.txt", "LICENSE-NotoSansJP.txt"),
-]
+DISCS = "Requires your own original US PlayStation discs of Parasite Eve II."
+FONTS = ROOT / "crates" / "pe2-host" / "res" / "fonts"
+LICENSE_FILES = {
+    "LICENSE.txt": ROOT / "LICENSE",
+    "LICENSE-DejaVu.txt": FONTS / "LICENSE-DejaVu.txt",
+    "LICENSE-CourierPrime.txt": FONTS / "LICENSE-CourierPrime.txt",
+    "LICENSE-Hind.txt": FONTS / "LICENSE-Hind.txt",
+    "LICENSE-NotoSansJP.txt": ROOT / "crates" / "pe2-lang-import" / "res" / "ja" / "OFL.txt",
+    "LICENSE-Fluent-Emoji.txt": ROOT / "tools" / "licenses" / "LICENSE-Fluent-Emoji.txt",
+}
 
 
 class Failed(Exception):
@@ -127,8 +110,8 @@ def check_gh() -> None:
 def build() -> None:
     run([sys.executable, "tools/gen_units.py"])
     run([sys.executable, "tools/build_game.py"])
-    run(["cargo", "build", "--release", "--target", TARGET, "-p", "pe2-host", "-p", "pe2-lang-import"])
-    run(["cargo", "test", "--release", "--target", TARGET, "-p", "pe2-host", "-p", "pe2-lang-import"])
+    run(["cargo", "build", "--release", "--target", TARGET, "--locked", "-p", "pe2-host"])
+    run(["cargo", "test", "--release", "--target", TARGET, "--locked", "-p", "pe2-host"])
 
 
 def check_no_game_data() -> None:
@@ -145,16 +128,27 @@ def check_no_game_data() -> None:
     run([sys.executable, "tools/check_exe_game_data.py", EXE])
 
 
+def stage_licenses(directory: Path) -> list[Path]:
+    """Prepare the same notices for a local test folder and the launcher archive."""
+    directory = directory.resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    notices = directory / "THIRD-PARTY-NOTICES.txt"
+    run([sys.executable, "tools/third_party.py", notices])
+    for name, source in LICENSE_FILES.items():
+        shutil.copyfile(source, directory / name)
+    return [notices, *(directory / name for name in LICENSE_FILES)]
+
+
 def package(tag: str) -> tuple[Path, str]:
     """The zip and its SHA-256."""
-    DIST.mkdir(exist_ok=True)
-    run([sys.executable, "tools/third_party.py", DIST / "THIRD-PARTY-NOTICES.txt"])
-    out = DIST / f"pe2-pc-port-{tag}-windows-x86.zip"
+    licenses = stage_licenses(DIST / "licenses")
+    out = DIST / f"PE2DE-{tag}-windows-x86.zip"
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for path, name in PACKAGE:
-            z.write(path, name)
+        z.write(EXE, EXE.name)
+        for path in licenses:
+            z.write(path, f"licenses/{path.name}")
     digest = hashlib.sha256(out.read_bytes()).hexdigest()
-    print(f"packaged {out.relative_to(ROOT)} ({out.stat().st_size // 1024} KiB, sha256 {digest})")
+    print(f"packaged {out} ({out.stat().st_size // 1024} KiB, sha256 {digest})")
     return out, digest
 
 
@@ -204,7 +198,14 @@ def main() -> int:
                         help="for a pushed tag, after the workflow's build: check, package, draft release")
     parser.add_argument("--nightly", action="store_true",
                         help="for a push to main, after the workflow's build: check, package, nightly pre-release")
+    parser.add_argument("--licenses-only", type=Path, metavar="DIR",
+                        help="stage the launcher licenses in DIR without building or publishing")
     args = parser.parse_args()
+    if args.licenses_only:
+        if args.version or args.ci or args.nightly or args.dry_run:
+            parser.error("--licenses-only is a standalone operation")
+        stage_licenses(args.licenses_only)
+        return 0
     if args.nightly:
         try:
             nightly()

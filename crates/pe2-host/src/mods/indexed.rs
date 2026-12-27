@@ -192,9 +192,9 @@ pub fn write_named(dir: &Path, name: &str, indexed: &Indexed, depth_source: Opti
 
 /// Reads and checks the replacement at `png` (with its header next to it).
 pub fn read(png: &Path) -> Result<Indexed, String> {
-    let text = std::fs::read_to_string(header_path(png)).map_err(|e| format!("{}: {e}", header_path(png).display()))?;
+    let text = crate::pack_store::text(header_path(png)).map_err(|e| format!("{}: {e}", header_path(png).display()))?;
     let header: Header = toml::from_str(&text).map_err(|e| format!("{}: {e}", header_path(png).display()))?;
-    let bytes = std::fs::read(png).map_err(|e| e.to_string())?;
+    let bytes = crate::pack_store::read(png).map_err(|e| e.to_string())?;
     let (w, h, values) = decode_values(&bytes)?;
     let stem = png.file_name().and_then(|n| n.to_str()).unwrap_or("").trim_end_matches(".idx.png");
     check(&header, stem, (w, h), values)

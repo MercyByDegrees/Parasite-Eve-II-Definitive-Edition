@@ -19,13 +19,26 @@ fn replay_brahman_view3() {
     let raw = std::fs::read(dir.join("pe2-vram-before.bin")).unwrap();
     assert_eq!(raw.len(), 1024 * 512 * 2);
     let list = std::fs::read_to_string(dir.join("pe2-gpudump.txt")).unwrap();
+    // Optional Field Test capture. Restore only the known held M950 packet
+    // addresses so the other packets still exercise the original replay path.
+    let m950 = std::env::var_os("PE2_WEAPON_FIXTURES").is_some();
+    let mut addresses = Vec::new();
     let packets: Vec<Vec<u32>> = list
         .lines()
         .filter_map(|l| {
             let tail = l.split_once(" words [")?.1;
+            let address = if m950 && l.contains("clut (0,243)") {
+                let addr = l.split_once("pkt 0x").unwrap().1.split_whitespace().next().unwrap();
+                u32::from_str_radix(addr, 16).unwrap()
+            } else { 0 };
+            addresses.push(address);
             Some(tail.split_once(']').unwrap().0.split(", ").map(|w| u32::from_str_radix(w, 16).unwrap()).collect())
         })
         .collect();
+    if m950 {
+        assert_eq!(addresses.iter().filter(|&&a| a != 0).count(), 16);
+        gpu::aya::pc_aya_weapon(0x801bcf10, 3232, 3, 0x8011da9c);
+    }
     gpu::start();
     let mut guard = gpu::GPU.lock().unwrap();
     let g = guard.as_mut().unwrap();
@@ -68,7 +81,15 @@ fn replay_brahman_view3() {
                 g.hw.flush(&g.vram);
                 g.hw.atlas.clear();
             }
+            g.cur_packet = addresses[i];
             g.command(packet);
+        }
+        g.cur_packet = 0;
+        if m950 && pass != 5 {
+            let Some(gpu::aya::Material::Weapon(id)) = gpu::aya::weapon(0x801bcf10) else {
+                panic!("M950 packet was not recognized");
+            };
+            assert!(g.hw.atlas.index(gpu::aya::weapons::atlas_key(id)).is_some());
         }
         g.hw.flush(&g.vram);
         let mut frame = g.hw.take_frame();
@@ -98,5 +119,8 @@ fn replay_brahman_view3() {
         if pass == 6 {
             eprintln!("interpolation resumed");
         }
+    }
+    if m950 {
+        gpu::aya::pc_aya_weapon(0, 0, 0, 0);
     }
 }

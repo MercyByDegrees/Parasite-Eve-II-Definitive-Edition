@@ -178,9 +178,7 @@ fn index() -> &'static HashMap<(u64, Option<u32>), PathBuf> {
             return out;
         }
         for m in super::installed().into_iter().filter(|m| m.enabled).rev() {
-            let Ok(entries) = std::fs::read_dir(m.dir.join("movies")) else { continue };
-            for e in entries.flatten() {
-                let path = e.path();
+            for path in super::files_under(&m.dir.join("movies")) {
                 let key = path
                     .file_stem()
                     .and_then(|s| s.to_str())
@@ -211,7 +209,7 @@ fn routed(disc:usize,lba:u32,hash:u64)->u64{
     let map=MAP.get_or_init(||{
         let mut map=HashMap::new();
         for m in super::installed().into_iter().filter(|m|m.enabled).rev(){
-            let Ok(text)=std::fs::read_to_string(m.dir.join("routes.tsv")) else {continue};
+            let Ok(text)=crate::pack_store::text(m.dir.join("routes.tsv")) else {continue};
             for line in text.lines(){
                 let fields:Vec<_>=line.split_whitespace().collect();
                 if let [d,l,h,c,_]=fields.as_slice()
@@ -784,8 +782,8 @@ const MP4_QP: u8 = 18;
 /// Whether a mod's movie has a sound track.
 fn has_sound(path: &PathBuf) -> bool {
     let read = || {
-        let file = std::fs::File::open(path).ok()?;
-        let size = file.metadata().ok()?.len();
+        let file = crate::pack_store::open(path).ok()?;
+        let size = file.len();
         let mp4 = mp4::Mp4Reader::read_header(std::io::BufReader::new(file), size).ok()?;
         Some(mp4.tracks().values().any(|t| t.track_type().is_ok_and(|k| k == mp4::TrackType::Audio)))
     };
@@ -794,7 +792,7 @@ fn has_sound(path: &PathBuf) -> bool {
 
 /// A mod's movie's video track (H.264 in MP4, without B-frames).
 struct Track {
-    mp4: mp4::Mp4Reader<std::io::BufReader<std::fs::File>>,
+    mp4: mp4::Mp4Reader<std::io::BufReader<crate::pack_store::Reader>>,
     id: u32,
     scale: f64,
     count: u32,
@@ -806,8 +804,8 @@ struct Track {
 
 impl Track {
     fn open(path: &PathBuf) -> Result<Track, String> {
-        let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-        let len = file.metadata().map_err(|e| e.to_string())?.len();
+        let file = crate::pack_store::open(path).map_err(|e| e.to_string())?;
+        let len = file.len();
         let mp4 = mp4::Mp4Reader::read_header(std::io::BufReader::new(file), len).map_err(|e| e.to_string())?;
         let track = mp4
             .tracks()
@@ -994,7 +992,7 @@ fn decode_sound(path: &PathBuf, sound: &Mutex<Sound>, stop: &AtomicBool) -> Resu
     use symphonia::core::io::MediaSourceStream;
     use symphonia::core::meta::MetadataOptions;
     use symphonia::core::probe::Hint;
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let file = crate::pack_store::open(path).map_err(|e| e.to_string())?;
     let stream = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
     hint.with_extension("mp4");
@@ -1045,6 +1043,21 @@ fn decode_sound(path: &PathBuf, sound: &Mutex<Sound>, stop: &AtomicBool) -> Resu
         sound.lock().unwrap().samples.extend(out);
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "needs DISC_ROOT and MOTION_ROOT"]
+fn held_plaza_frame() {
+    let path = PathBuf::from(std::env::var_os("DISC_ROOT").unwrap())
+        .join("Parasite Eve II (USA) (Disc 1).chd");
+    let mut disc = crate::disc::open(&path).unwrap();
+    let clip = super::files::movies(disc.as_mut()).into_iter().find(|m| m.lba == 35129).unwrap();
+    let movie = read_movie(disc.as_mut(), &clip).unwrap();
+    let id = 0x7b9f8016436e42eb;
+    let (_, _, bs) = movie.bitstreams.iter().find(|(_,_,bs)| super::fnv1a(bs.iter().copied()) == id).unwrap();
+    let decoded = super::files::mdec(bs,false).unwrap();
+    super::stream_art::check_held_plaza(id, &decoded);
 }
 
 #[cfg(test)]

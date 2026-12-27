@@ -18,14 +18,15 @@
 //! fixes the channel to the first port), so port 2 reports none. The image
 //! is `memcards/pe2_card1.mcd` in the folder of the player's files
 //! (paths.rs), or wherever PE2_MEMCARD1 or pe2.toml's [memcard] slot1
-//! points. Without an image file the card is freshly formatted; the file is
-//! written on the first save.
+//! points. Setup prepares both cards on disk, reserving the second as a
+//! spare. Direct launches without an image write it on the first save.
 //!
 //! The asynchronous calls (Exist, Accept, ReadData, WriteData, WriteFile)
 //! finish at once; MemCardSync reports the result once, then -1 ("nothing
 //! registered") until the next call, which is what the game polls for.
 
-use std::path::PathBuf;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use super::irq;
@@ -95,7 +96,40 @@ fn image_path() -> PathBuf {
     if let Some(p) = &crate::config::get().memcard.slot1 {
         return p.clone();
     }
-    crate::paths::user_dir().join("memcards").join("pe2_card1.mcd")
+    default_path(crate::paths::user_dir(), 0)
+}
+
+pub(crate) fn default_path(root: &Path, index: usize) -> PathBuf {
+    root.join("memcards").join(format!("pe2_card{}.mcd", index + 1))
+}
+
+/// Never let a truncated or unrelated file become a blank card on first save.
+pub(crate) fn check_image(path: &Path) -> io::Result<()> {
+    let mut file = std::fs::File::open(path)?;
+    let mut magic = [0; 2];
+    if file.metadata()?.len() != CARD_SIZE as u64 || file.read_exact(&mut magic).is_err() || &magic != b"MC" {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "Expected a formatted 128 KB memory card."));
+    }
+    Ok(())
+}
+
+/// Create a new image exclusively, even if another launcher finishes setup at the same time.
+pub(crate) fn create_default(path: &Path) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    match std::fs::File::create_new(path) {
+        Ok(mut file) => {
+            if let Err(e) = file.write_all(&formatted()) {
+                drop(file);
+                let _ = std::fs::remove_file(path);
+                return Err(e);
+            }
+            Ok(())
+        }
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => check_image(path),
+        Err(e) => Err(e),
+    }
 }
 
 fn load() -> Card {

@@ -155,7 +155,7 @@ const DEFS: &[Def] = &[
         section: "video",
         key: "widescreen",
         choices: ON_OFF,
-        default: 0,
+        default: 1,
         live: true,
     },
     Def {
@@ -237,7 +237,7 @@ const DEFS: &[Def] = &[
         section: "gameplay",
         key: "fast_camera_changes",
         choices: ON_OFF,
-        default: 0,
+        default: 1,
         live: true,
     },
     Def {
@@ -267,7 +267,7 @@ const DEFS: &[Def] = &[
         section: "gameplay",
         key: "fast_doors",
         choices: ON_OFF,
-        default: 0,
+        default: 1,
         live: true,
     },
     Def {
@@ -454,6 +454,12 @@ fn def(id: Id) -> (usize, &'static Def) {
 fn value(id: Id) -> Value {
     let (i, d) = def(id);
     d.choices[state().now[i].load(Ordering::Relaxed).min(d.choices.len() - 1)].1
+}
+
+/// Use the same defaults in first-run setup and in the game.
+pub fn default_flag(section: &str, key: &str) -> bool {
+    let d = DEFS.iter().find(|d| d.section == section && d.key == key).expect("unknown setting");
+    matches!(d.choices[d.default].1, Value::Bool(true))
 }
 
 /// A setting that is on or off.

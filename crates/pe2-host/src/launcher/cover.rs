@@ -1,4 +1,4 @@
-//! Loose cover artwork. The launcher preference is separate from the game's settings.
+//! Local release builds carry their cover art through first-run setup.
 use eframe::egui::{self, Color32, Rect, pos2, vec2};
 use std::path::{Path, PathBuf};
 
@@ -54,10 +54,26 @@ pub(super) struct Art {
 
 impl Art {
     pub fn load(ctx: &egui::Context, theme: Theme) -> Option<Self> {
-        let dir = std::env::current_exe().ok()?.parent()?.join("launcher");
         let file = if theme.light() { "afterimage.png" } else { "nocturne.png" };
-        let bg = crate::mods::read_png(&dir.join(file), false).ok()?;
-        let mut logo = crate::mods::read_png(&dir.join("edition.png"), false).ok()?;
+        #[cfg(pe2_cover)]
+        let read = |name: &str| {
+            let bytes: &[u8] = match name {
+                "afterimage.png" => include_bytes!("../../../../local/launcher/afterimage.png"),
+                "nocturne.png" => include_bytes!("../../../../local/launcher/nocturne.png"),
+                _ => include_bytes!("../../../../local/launcher/edition.png"),
+            };
+            crate::mods::decode_png(bytes, false).ok()
+        };
+        #[cfg(not(pe2_cover))]
+        let read = |name: &str| {
+            let mut dir = crate::paths::user_dir().join("launcher");
+            if !dir.is_dir() {
+                dir = std::env::current_exe().ok()?.parent()?.join("launcher");
+            }
+            crate::mods::read_png(&dir.join(name), false).ok()
+        };
+        let bg = read(file)?;
+        let mut logo = read("edition.png")?;
         // Only the title portion of the game's own title sheet. Exclude the game menu.
         logo.height = logo.height * 7 / 10;
         if logo.height == 0 {
@@ -79,7 +95,11 @@ impl Art {
         let upload = |name: &str, image: crate::mods::Picture| {
             let size = [image.width as usize, image.height as usize];
             let pixels = egui::ColorImage::from_rgba_unmultiplied(size, &image.rgba);
-            ctx.load_texture(name, pixels, egui::TextureOptions::LINEAR)
+            let options = egui::TextureOptions {
+                mipmap_mode: Some(egui::TextureFilter::Linear),
+                ..egui::TextureOptions::LINEAR
+            };
+            ctx.load_texture(name, pixels, options)
         };
         Some(Self { background: upload(file, bg), logo: upload("Definitive Edition", logo) })
     }

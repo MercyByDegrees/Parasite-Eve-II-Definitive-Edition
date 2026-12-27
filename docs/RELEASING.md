@@ -1,5 +1,30 @@
 # Releasing
 
+## PE2DE launcher package
+
+The Windows launcher ZIP contains only `PE2DE.exe` and the `licenses/` directory.
+Keep the private HD pack separate. Players supply their own original US
+PlayStation discs.
+
+To stage the same license files alongside a local test build, run this
+command from the repository root. It only writes the notices and licenses.
+
+```sh
+python tools/release.py --licenses-only dist/licenses
+```
+
+The directory contains the port and decompilation license (CC0 1.0),
+the DejaVu, Courier Prime, Hind and Noto Sans JP notices, the Microsoft
+Fluent Emoji license and `THIRD-PARTY-NOTICES.txt`. The generator matches the
+locked Windows x86 runtime dependencies of `pe2-host` against Cargo metadata.
+It includes license files supplied by the crates and uses the SPDX
+templates in `tools/licenses/` when needed.
+
+## Upstream PE2PC release process
+
+The remaining instructions describe the upstream workflows. For PE2DE
+builds use the [project build instructions](../README.md#build-on-windows).
+
 GitHub builds the port without the game discs, from `snapshot/` (see
 [BUILDING.md](BUILDING.md), "Without the discs"):
 
@@ -58,19 +83,6 @@ https://github.com/Snaity-CORE/pe2-pc-port/releases/download/nightly/pe2-pc-port
 to the built commit and replaces the zip of the pre-release of that tag
 (made the first time). A pre-release, it is never the latest release, and
 release notes count from the last real release, not from it.
-
-## The zip
-
-`pe2.exe`, `pe2.example.toml`, `recomplauncher.json` (how [RecompLauncher](https://recomplauncher.com) sets the port up), `README.md`, `MODDING.md`, `STEAM_DECK.md`, the project's
-`LICENSE.txt` (CC0 1.0), `THIRD-PARTY-NOTICES.txt` and the licenses of the
-fonts `pe2.exe` embeds (`LICENSE-DejaVu.txt`, `LICENSE-CourierPrime.txt`, `LICENSE-Hind.txt`).
-Players bring their own discs; the game reads them at runtime.
-
-`THIRD-PARTY-NOTICES.txt` is written while packaging by
-`tools/third_party.py`: every crate linked into `pe2.exe` (from
-`cargo metadata`), with the license files it ships, or the standard text of
-its license from `tools/licenses/` (SPDX) when it ships none. A crate with
-neither stops the release: add its license's text there.
 
 ## No game data
 

@@ -455,6 +455,10 @@ static void _akropolisSquareTelephoneRingTask(Task* task)
     }
 }
 
+#ifdef PC_PORT
+extern void pc_square_scroll_music(int scrolling);
+#endif
+
 /// The arrival scene's backdrop: pans a 640-pixel image by 320, then cuts to view 13.
 static void _akropolisSquareScrollingBackdropTask(Task* task)
 {
@@ -482,6 +486,9 @@ static void _akropolisSquareScrollingBackdropTask(Task* task)
 
     switch (task->state) {
         case START:
+#ifdef PC_PORT
+            pc_square_scroll_music(0);
+#endif
             _gAkropolisSquareBackdropScrollX     = -DISPLAY_SCREEN_WIDTH;
             _gAkropolisSquareBackdropPhaseFrames = 0;
             task->state                         += 1;
@@ -496,6 +503,11 @@ static void _akropolisSquareScrollingBackdropTask(Task* task)
             break;
 
         case SCROLL:
+#ifdef PC_PORT
+            if (_gAkropolisSquareBackdropScrollX == -DISPLAY_SCREEN_WIDTH) {
+                pc_square_scroll_music(1);
+            }
+#endif
             scrollX                          = _gAkropolisSquareBackdropScrollX + 1;
             _gAkropolisSquareBackdropScrollX = scrollX;
             if (scrollX >= 0) {
@@ -513,6 +525,9 @@ static void _akropolisSquareScrollingBackdropTask(Task* task)
             break;
 
         case FINISH:
+#ifdef PC_PORT
+            pc_square_scroll_music(0);
+#endif
             gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.location.view = AKROPOLIS_SQUARE_BACKDROP_FINISH_VIEW;
             taskKill(task);
             break;
@@ -625,6 +640,9 @@ static void _akropolisSquareControlScrollingBackdrop(s32 action)
             _gAkropolisSquareBackdropTask = taskSpawnFromTable(_gAkropolisSquareSequenceTaskDescs, AKROPOLIS_SQUARE_BACKDROP_TASK_INDEX, 0, 0);
             return;
         case BACKDROP_ACTION_STOP:
+#ifdef PC_PORT
+            pc_square_scroll_music(0);
+#endif
             taskKill(_gAkropolisSquareBackdropTask);
             return;
     }

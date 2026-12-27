@@ -27,7 +27,7 @@ Friends can see where Aya is, how long you’ve been playing, and whether you’
 
 The heart turns yellow at half health and red at a quarter. Hover over the heart to see Aya’s condition or the game art to see your EXP and BP. Returning to the main menu clears the room and stats.
 
-Rich Presence is on by default. To turn it off, uncheck **Show the game on Discord** in the launcher.
+Rich Presence is on by default. To turn it off, uncheck **Discord Rich Presence** under **Settings → General** in the launcher.
 
 <p align="center">
   <img src="docs/discord-rich-presence.png" width="520" alt="Discord showing Parasite Eve II: Definitive Edition in Bounty mode at the Dryfield Water Tower at night, with 115/115 HP and 43/66 MP">
@@ -89,14 +89,18 @@ cargo build --release --locked -p pe2-host --bin PE2DE
 cargo test --release --locked -p pe2-host --bin PE2DE
 ```
 
-The build produces `target/i686-pc-windows-msvc/release/PE2DE.exe`. The snapshot supplies names, addresses and type information for compilation. To play, provide images of your own US discs (`SLUS-01042` and `SLUS-01055`). To isolate settings and saves, put the executable in a separate test folder with an empty `portable.txt`.
+The build produces `target/i686-pc-windows-msvc/release/PE2DE.exe`. The snapshot supplies names, addresses and type information for compilation. To play, provide images of your own US discs (`SLUS-01042` and `SLUS-01055`).
+
+Keep `PE2DE.exe` and its `licenses` folder together in a writable directory. The launcher keeps preferences in `settings/pe2.toml`, memory cards in `memcards/` and startup logs in `logs/`. Relative paths in the settings file start at the data folder. For a standalone development build, an empty `portable.txt` beside the executable isolates it from existing profiles.
+
+For an offline install, select **Browse for pack ZIP** during setup and choose the intact archive. Setup verifies the ZIP and keeps an installed copy in `DefinitiveEdition`, where the game reads it directly. The original ZIP is left untouched. If you put the source ZIP in `DefinitiveEdition/Install`, the file picker opens there.
 
 <details>
 <summary><strong>Local artwork and launcher files</strong></summary>
 
 The default build uses the original player model. For a local art build, set `PE2_MODEL_DIR` to the absolute path of a trusted model directory containing `aya9` and `aya11` before running Cargo. This embeds the model buffers and weapon mask in the executable. Keep that build private.
 
-The optional build icon goes in `local/icon.png`. The launcher reads `launcher/nocturne.png`, `launcher/afterimage.png` and `launcher/edition.png` beside the executable. Git ignores these local inputs.
+The optional build icon goes in `local/icon.png`. Local builds can embed the cover art and splash from `local/launcher/`. The launcher also supports external cover art in `launcher/` beside the executable. Git ignores these local inputs.
 
 </details>
 

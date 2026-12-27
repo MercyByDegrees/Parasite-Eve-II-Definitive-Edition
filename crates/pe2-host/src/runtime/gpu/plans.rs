@@ -49,9 +49,49 @@ pub(super) fn marker(st: &DrawState, sh: &Shading, rect: (i32, i32, i32, i32)) -
 fn load(id: u16) -> Option<crate::mods::Picture> {
     let name = if id == 0 { "icons.png".to_owned() } else { format!("{id}.png") };
     let path = crate::paths::user_dir().join("maps").join(name);
-    let picture = crate::mods::read_png(&path, id == 0).ok()?;
+    let mut picture = crate::mods::read_png(&path, id == 0).ok()?;
     let dims = if id == 0 { (2048, 256) } else { (2032, 1664) };
-    ((picture.width, picture.height) == dims).then_some(picture)
+    if (picture.width, picture.height) != dims {
+        return None;
+    }
+    if id != 0 {
+        // An optional stencil is authored against the HD walls. Pair any revised
+        // floor plan with the stencil from the same mod, or keep the old pair.
+        static ROOTS: OnceLock<Vec<std::path::PathBuf>> = OnceLock::new();
+        let roots = ROOTS.get_or_init(|| {
+            crate::mods::installed()
+                .into_iter()
+                .filter(|m| m.enabled)
+                .map(|m| m.dir.join("map-bounds"))
+                .filter(|d| crate::pack_store::is_dir(d))
+                .collect()
+        });
+        for root in roots {
+            let mask_path = root.join(format!("{id}.png"));
+            if !crate::pack_store::is_file(&mask_path) {
+                continue;
+            }
+            let Ok(mask) = crate::mods::read_png(&mask_path, false) else { continue };
+            if (mask.width, mask.height) != dims {
+                continue;
+            }
+            let plan = root.join(format!("{id}.plan.png"));
+            if crate::pack_store::is_file(&plan) {
+                let Ok(art) = crate::mods::read_png(&plan, false) else { continue };
+                if (art.width, art.height) != dims {
+                    continue;
+                }
+                picture = art;
+            }
+            // Plan alpha is otherwise opaque and not used for PSX transparency.
+            for (dst, src) in picture.rgba.chunks_exact_mut(4).zip(mask.rgba.chunks_exact(4)) {
+                dst[3] = src[0];
+            }
+            eprintln!("[maps] enemy bounds loaded for {id}");
+            break;
+        }
+    }
+    Some(picture)
 }
 
 impl Hw {

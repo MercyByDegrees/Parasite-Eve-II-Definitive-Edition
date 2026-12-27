@@ -1,6 +1,14 @@
 #include "types.h"
 #ifdef PC_PORT
 #include <psyq/stdio.h>
+
+// The Square's opening shot is painted by a task. It never loads a normal
+// background, so the usual view-ready signal comes only after the pan.
+static int pc_square_scrolling;
+void pc_square_scroll_music(int scrolling)
+{
+    pc_square_scrolling = scrolling;
+}
 #endif
 
 #include "main/fs.h"
@@ -371,7 +379,15 @@ static inline void _stageMusicApplyEntry(Task* task, _StageMusicSelection* selec
         if (startMode != STAGE_MUSIC_START_IMMEDIATE) {
             if (task->spawnArg1.value == STAGE_MUSIC_REQUEST_ORDINARY) {
                 if (gGameSession->viewReady != true) {
+#ifdef PC_PORT
+                    if (!pc_square_scrolling || entry->sequenceId != 33 ||
+                        GAME_LOCATION_WORD(gGameSession->location) != 0x0101010f) {
+                        return;
+                    }
+                    printf("[square] releasing music 33 on panorama scroll\n");
+#else
                     return;
+#endif
                 }
             }
         }

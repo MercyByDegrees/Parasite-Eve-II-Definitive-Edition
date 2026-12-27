@@ -1,16 +1,12 @@
 #!/usr/bin/env python3
-"""Write the notices of the third-party code pe2.exe and
-pe2-lang-import.exe are built from, to ship with them (their licenses ask
-for it): every crate linked into the executables (normal dependencies for
-the release target, not build scripts or procedural macros), with the
-license files it ships, anywhere in it but its tests (some embed others'
-work: egui's fonts, gilrs' controller database, OpenH264). A license of a
-crate's expression none of its files holds (all of them, when it ships
-none) gets its standard text (tools/licenses/, from the SPDX license list),
-naming the crate's authors.
-The same text is printed once, with every crate under it.
+"""Write the third-party notices shipped with PE2DE.exe.
 
-    python tools/third_party.py [OUT]    # default: dist/THIRD-PARTY-NOTICES.txt
+Use the locked Windows x86 dependency tree for pe2-host. Include license
+files for bundled libraries, controller data and fonts. Where a crate
+omits license text, use the corresponding SPDX template in tools/licenses/
+with its authors. Group crates that share the same license text.
+
+    python tools/third_party.py [OUT]    # default: dist/licenses/THIRD-PARTY-NOTICES.txt
 """
 
 import json
@@ -23,30 +19,28 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TARGET = "i686-pc-windows-msvc"
 LICENSES = ROOT / "tools" / "licenses"
-# The workspace's packages whose executables ship.
-SHIPPED = ("pe2-host", "pe2-lang-import")
+HOST = "pe2-host"
 LICENSE_FILE = re.compile(r"(?i)^(licen[cs]e|copying|notice|ofl)|licen[cs]e[^/\\]*\.(txt|md)$")
 
 
 def shipped_crates(metadata: dict) -> list[dict]:
-    """The packages linked into the executables (SHIPPED's), by name."""
-    packages = {p["id"]: p for p in metadata["packages"]}
-    nodes = {n["id"]: n for n in metadata["resolve"]["nodes"]}
-    roots = [p["id"] for p in metadata["packages"] if p["name"] in SHIPPED]
-    seen, stack = set(), list(roots)
-    while stack:
-        pid = stack.pop()
-        if pid in seen:
-            continue
-        seen.add(pid)
-        for dep in nodes[pid]["deps"]:
-            if not any(k["kind"] is None for k in dep["dep_kinds"]):
-                continue  # build or dev only
-            if any("proc-macro" in t["kind"] for t in packages[dep["pkg"]]["targets"]):
-                continue  # runs in the compiler
-            stack.append(dep["pkg"])
-    seen.difference_update(roots)
-    return sorted((packages[p] for p in seen), key=lambda p: (p["name"], p["version"]))
+    """Match the host's target-specific runtime tree against metadata from the same lockfile."""
+    # Workspace metadata alone also resolves importer, test and build features.
+    tree = subprocess.check_output(
+        ["cargo", "tree", "--locked", "--target", TARGET, "-p", HOST,
+         "--edges", "normal,no-proc-macro", "--prefix", "none", "--format", "{p}"],
+        cwd=ROOT, encoding="utf-8")
+    wanted = {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
+    packages = {}
+    for package in metadata["packages"]:
+        key = (package["name"], "v" + package["version"])
+        if key in wanted:
+            if key in packages:
+                raise ValueError(f"Ambiguous Cargo package {key}")
+            packages[key] = package
+    if wanted != packages.keys() or not any(name == HOST for name, _ in wanted):
+        raise ValueError(f"Cannot match Cargo runtime tree to metadata: {wanted - packages.keys()}")
+    return [packages[key] for key in sorted(packages) if key[0] != HOST]
 
 
 def license_files(package: dict) -> list[Path]:
@@ -105,9 +99,9 @@ def normalized(text: str) -> str:
 
 
 def main() -> int:
-    out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "dist" / "THIRD-PARTY-NOTICES.txt"
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "dist" / "licenses" / "THIRD-PARTY-NOTICES.txt"
     metadata = json.loads(subprocess.run(
-        ["cargo", "metadata", "--format-version", "1", "--filter-platform", TARGET],
+        ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", TARGET],
         cwd=ROOT, capture_output=True, check=True).stdout.decode("utf-8"))
     crates = shipped_crates(metadata)
     # Text (normalized) -> (text, the crates under it).
@@ -120,7 +114,7 @@ def main() -> int:
         bodies = [f.read_text(encoding="utf-8", errors="replace") for f in license_files(c)]
         for ids in missing_terms(c, bodies):
             bodies.append(standard_text(c, ids))
-        if not bodies:
+        if not bodies or not all(b and b.strip() for b in bodies):
             missing.append(c["name"])
             continue
         for body in bodies:
@@ -129,12 +123,17 @@ def main() -> int:
         print(f"third_party: no license text for {', '.join(missing)}: add theirs to tools/licenses/")
         return 1
     parts = [
-        "Third-party notices for pe2.exe and pe2-lang-import.exe\n"
-        "========================================================\n\n"
-        "pe2.exe and pe2-lang-import.exe are built from the crates below (Rust\n"
-        "libraries, some with C code or fonts of their own). Each license text is followed by the\n"
-        "crates it applies to. Their sources are on crates.io, and at the\n"
-        "repositories named. The project's own code is CC0-1.0 (LICENSE).\n"
+        "Third-party notices for PE2DE.exe\n"
+        "=================================\n\n"
+        "Parasite Eve II: Definitive Edition is based on PE2PC. The port and\n"
+        "decompilation code use CC0 1.0 (LICENSE.txt). Game content and artwork\n"
+        "remain the property of their respective owners.\n\n"
+        "This file lists the Rust dependencies of the Windows x86 launcher and game,\n"
+        "including bundled native code and fonts. Each group names the crates and\n"
+        "versions covered by the license text that follows. Their source packages\n"
+        "are available at https://crates.io and the repositories listed below.\n\n"
+        "See the accompanying LICENSE-*.txt files for additional font notices and\n"
+        "the Microsoft Fluent Emoji license for Discord Rich Presence icons.\n"
     ]
     for body, users in sorted(texts.values(), key=lambda t: t[1][0]):
         parts.append("-" * 72 + "\n\n" + "\n".join(users) + "\n\n" + body + "\n")

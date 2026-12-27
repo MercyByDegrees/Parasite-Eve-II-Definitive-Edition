@@ -234,26 +234,43 @@ fn fs(o: Out) -> @location(0) vec4<f32> {
         let size = vec2<u32>(max(d.y & 0xFFFFu, 1u), max(d.y >> 16u, 1u));
         let q = min(vec2<u32>(max(sheet_texel / texels * vec2<f32>(size), vec2<f32>(0.0))), size - vec2<u32>(1u));
         let place = vec2<u32>(d.x & 0xFFFFu, d.x >> 16u) + q;
-        if ((o.clut & 0xff800000u) == 0x00800000u) {
-            // Both the panel and its room tints sample the same continuous
-            // artwork. Preserve the original pass and transparency decisions.
-            let at = texel_at(uv, o.mode, o.limits);
-            t = texel(o.mode, o.clut, o.window, at.x, at.y);
+        let panorama = (o.clut & 0xff800000u) == 0x01000000u;
+        if (panorama || (o.clut & 0xff800000u) == 0x00800000u) {
+            // Continuous artwork across page boundaries. The game still
+            // determines the camera, transparency and map tint passes.
+            var pos = uv;
+            var start = vec2<f32>(1.,32.);
+            var extent = vec2<f32>(254.,208.);
+            if (panorama) {
+                pos.x += f32(((o.mode & 1023u) - 448u) * 2u);
+                start = vec2<f32>(0.);
+                extent = vec2<f32>(640.,240.);
+                t = square_texel(vec2<i32>(floor(pos)));
+            } else {
+                let at = texel_at(uv, o.mode, o.limits);
+                t = texel(o.mode, o.clut, o.window, at.x, at.y);
+            }
             if (t == 0u) { discard; }
             if (texture != 0u) {
-                // One continuous 254 x 208 drawing. The room overlay uses
-                // the same coordinates even where it crosses the page split.
-                let source = (uv - vec2<f32>(1.0,32.0)) * vec2<f32>(size) / vec2<f32>(254.0,208.0) - 0.5;
+                let source = (pos - start) * vec2<f32>(size) / extent - 0.5;
                 let origin = vec2<i32>(i32(d.x & 65535u),i32(d.x >> 16u));
+                var coverage = 0.0;
                 tc = vec3<f32>(0.0);
                 for (var j = 0; j < 4; j++) {
                     let offset = vec2<i32>(j & 1, j >> 1);
                     let p = clamp(vec2<i32>(floor(source))+offset, vec2<i32>(0),vec2<i32>(size)-1);
                     let w = vec2<f32>(1.0) - abs(fract(source)-vec2<f32>(offset));
-                    tc += 255.0*w.x*w.y*textureLoad(atlas,origin+p,i32(d.z),0).rgb;
+                    let tap = textureLoad(atlas,origin+p,i32(d.z),0);
+                    tc += 255.0*w.x*w.y*tap.rgb;
+                    coverage += w.x*w.y*tap.a;
+                }
+                // Only the enemy tint is stencilled. Keep the live exploration
+                // fills, icons, panorama and missing-art fallback untouched.
+                if (!panorama && o.color.r > 200.0 && o.color.g < 100.0 && coverage < 0.5) {
+                    discard;
                 }
             } else {
-                tc = map_color(o, uv - vec2<f32>(0.5), t);
+                tc = map_color(o, pos - vec2<f32>(0.5), t, panorama);
             }
         } else if ((o.clut & 0x40000000u) != 0u && o.repl != 0u) {
             // Retain the original palette and material shading in the blend.
@@ -294,15 +311,18 @@ fn fs(o: Out) -> @location(0) vec4<f32> {
             }
             tc = mix(live,reconstructed,weight);
         } else if ((o.clut & 0x20000000u) != 0u && texture != 0u) {
-            // Stock coverage and attachment-specific pixels always win.
+            // Only the console decides weapon coverage and mask bits.
             let at = texel_at(uv, o.mode, o.limits);
             t = texel(o.mode, o.clut, o.window, at.x, at.y);
             if (t == 0u) { discard; }
-            let origin = vec2<u32>(d.x & 65535u,d.x >> 16u);
-            let variants = textureLoad(atlas_indices,origin+vec2<u32>(at),d.z,0).r;
             let bit = (o.clut >> 20u) & 31u;
             let hd = textureLoad(atlas, place, d.z, 0);
-            let use_hd = hd.a >= 0.5 && (bit == 0u || (variants & bit) != 0u);
+            var use_hd = hd.a >= 0.5;
+            if (bit != 0u) {
+                let origin = vec2<u32>(d.x & 65535u,d.x >> 16u);
+                let variants = textureLoad(atlas_indices,origin+vec2<u32>(at),d.z,0).r;
+                use_hd = use_hd && (variants & bit) != 0u;
+            }
             tc = select(texel_rgb(t),hd.rgb * 255.0,use_hd);
         } else if (texture != 0u && (d.z & 0x80000000u) != 0u) {
             // An indexed replacement: its value is the texel's palette
@@ -326,6 +346,19 @@ fn fs(o: Out) -> @location(0) vec4<f32> {
             tc = floor(s.rgb * 255.0);
             let at = texel_at(uv, o.mode, o.limits);
             t = texel(o.mode, o.clut, o.window, at.x, at.y);
+        } else if ((o.clut & 0x00080000u) != 0u && !from_layer) {
+            // Verified STP-only glows fade through transparent neighbours.
+            if (((o.mode >> 24u) & 3u) == 1u) { discard; }
+            let p = uv - vec2<f32>(0.5);
+            let base = vec2<i32>(floor(p));
+            let f = fract(p);
+            let a = actor_texel(o, base);
+            let b = actor_texel(o, base + vec2<i32>(1,0));
+            let c0 = actor_texel(o, base + vec2<i32>(0,1));
+            let d0 = actor_texel(o, base + vec2<i32>(1,1));
+            if ((a | b | c0 | d0) == 0u) { discard; }
+            tc = mix(mix(texel_rgb(a), texel_rgb(b), f.x), mix(texel_rgb(c0), texel_rgb(d0), f.x), f.y);
+            t = 0x8000u;
         } else if ((o.clut & 0x09000000u) == 0x09000000u && !from_layer) {
             // Same PSX alpha and mask as bilinear. Fall back smoothly at
             // distance, where magnification detail would instead shimmer.
@@ -501,13 +534,19 @@ fn upload_px(first: u32, w: u32, h: u32, x: i32, y: i32) -> vec3<f32> {
     return rgb15((word >> ((index & 1u) * 16u)) & 0xFFFFu);
 }
 
-// Catmull-Rom weights of the four pixels around a sample `t` past the
-// second one: sharp, and exact at the pixels themselves.
+// The Square's 640x240 arrival panorama spans three sprites. Read across
+// the two joins instead of wrapping at each sprite's 8-bit U boundary.
+fn square_texel(at: vec2<i32>) -> u32 {
+    let p = vec2<u32>(clamp(at, vec2<i32>(0), vec2<i32>(639,239)));
+    let packed = vram_at(448u + p.x / 2u, 256u + p.y);
+    return vram_at((packed >> ((p.x & 1u) * 8u)) & 255u, 255u);
+}
+
 // The map spans two adjacent indexed pages. Clamp to the full plan, not to
 // individual rooms or either half of the image. Leave the icon strip above it
 // out of the kernel. Limit sharpening to the nearest four colors so the
 // narrow walls, text, and colored door marks can't develop bright halos.
-fn map_color(o: Out, uv: vec2<f32>, center: u32) -> vec3<f32> {
+fn map_color(o: Out, uv: vec2<f32>, center: u32, panorama: bool) -> vec3<f32> {
     let f = fract(uv);
     let p = vec2<i32>(floor(uv));
     let wx = catmull_rom(f.x);
@@ -518,8 +557,14 @@ fn map_color(o: Out, uv: vec2<f32>, center: u32) -> vec3<f32> {
     var linear = vec3<f32>(0.0);
     for (var y = 0; y < 4; y++) {
         for (var x = 0; x < 4; x++) {
-            let pt = clamp(p + vec2<i32>(x-1,y-1), vec2<i32>(1,32), vec2<i32>(254,239));
-            let s = texel(o.mode, o.clut, o.window, pt.x, pt.y);
+            let tap = p + vec2<i32>(x-1,y-1);
+            var s: u32;
+            if (panorama) {
+                s = square_texel(tap);
+            } else {
+                let pt = clamp(tap, vec2<i32>(1,32), vec2<i32>(254,239));
+                s = texel(o.mode, o.clut, o.window, pt.x, pt.y);
+            }
             let valid = s != 0u && ((s ^ center) & 0x8000u) == 0u;
             let col = texel_rgb(select(center, s, valid));
             cubic += col * wx[x] * wy[y];
@@ -1894,6 +1939,21 @@ impl Hw {
         // Keep tracking uploads even while F6 is off, so toggling in a room
         // can restore the exact live sheet without a scene reload.
         let can_be_actor = material.is_none();
+        let material = match material {
+            Some(Material::Weapon(id)) if st.win_mask_x == 0 && st.win_mask_y == 0 => {
+                // Check before atlas lookup even on cache hits. Bring any
+                // GPU-only edits into the CPU copy before hashing the page.
+                self.sync(vram, 448, 0, 64, 64);
+                self.sync(vram, 0, 243, 16, 1);
+                Some(if self.stale.hits(Area::new(448, 0, 64, 64)) || self.stale.hits(Area::new(0, 243, 16, 1)) {
+                    Material::NativeDetail
+                } else {
+                    super::aya::weapons::resolve(id, self.tracker.weapon_key(vram))
+                })
+            }
+            Some(Material::Weapon(_)) => Some(Material::NativeDetail),
+            other => other,
+        };
         let material = material.or_else(|| {
             if !super::aya::enabled() { return None; }
             self.tracker.npc_sheet(vram, st, sh).map(super::aya::npc)
@@ -1920,6 +1980,7 @@ impl Hw {
                 Material::Aya(i) => ((0x4159415f48445f00 | u64::from(i), 0),128,256),
                 Material::Npc(i) => ((0x4e50435f48440000 | u64::from(i), 0),128,256),
                 Material::Rifle(_) => (super::aya::m4::TEXTURE_KEY,256,64),
+                Material::Weapon(i) => (super::aya::weapons::atlas_key(i),256,64),
                 Material::NativeDetail => return None,
             };
             let index = match self.atlas.index(key) {
@@ -1958,6 +2019,10 @@ impl Hw {
                 1 << 23
             }
             _ if lamp.is_some() => 1<<31,
+            None if repl == 0 && self.scale > 1 && super::aya::enabled()
+                && sh.semi_transparent && (265..=269).contains(&sh.clut_y)
+                && !self.stale.hits(Area::new(sh.clut_x, sh.clut_y, 16, 1))
+                && self.tracker.battle_effect(vram, st, sh) => 1 << 19,
             _ => 0,
         };
         self.shaded(vram, st, sh, sh.uv_limits, &keys, |t| {
@@ -1979,6 +2044,29 @@ impl Hw {
                 })
                 .collect()
         });
+    }
+
+    fn square_page(&mut self, vram: &Vram) -> Option<u32> {
+        let key = (0x5351_5541_5245_4844, 0);
+        let index = if let Some(i) = self.atlas.index(key) {
+            i
+        } else {
+            static ART: std::sync::OnceLock<Option<crate::mods::Picture>> = std::sync::OnceLock::new();
+            let pic = ART.get_or_init(|| {
+                let path = crate::mods::installed().into_iter().filter(|m| m.enabled)
+                    .map(|m| m.dir.join("panoramas/square.png")).find(|p| crate::pack_store::is_file(p))?;
+                let pic = crate::mods::read_png(&path, false).ok()?;
+                (pic.width >= 640 && pic.width <= 4096 && pic.height * 8 == pic.width * 3).then_some(pic)
+            }).as_ref()?;
+            let i = self.atlas.add(key, pic, 640, 240).or_else(|| {
+                self.flush(vram);
+                self.atlas.clear();
+                self.atlas.add(key, pic, 640, 240)
+            })?;
+            eprintln!("[square] loaded panorama {}x{}", pic.width, pic.height);
+            i
+        };
+        self.atlas.page([index, index, 0, 0, 0, 0, 0, 0])
     }
 
     /// A sprite: each texel covers `scale` x `scale` pixels.
@@ -2023,6 +2111,14 @@ impl Hw {
             if st.rect_flip_x { u } else { u + w - 1 },
             if st.rect_flip_y { v } else { v + h - 1 },
         );
+        // Only the three unmodulated strips with the captured Square palette.
+        let panorama = self.scale > 1 && (u, v, h) == (0, 0, 240)
+            && matches!((st.tex_x, w), (448 | 576, 256) | (704, 128))
+            && (st.tex_y, st.tex_depth, sh.clut_x, sh.clut_y) == (256, 1, 0, 255)
+            && sh.textured && sh.raw_texture && !sh.semi_transparent && !st.tex_disable
+            && !st.rect_flip_x && !st.rect_flip_y && (st.win_mask_x, st.win_mask_y) == (0, 0)
+            && vram.pixels[255*1024..255*1024+6] == [0x0009, 0x1468, 0x398e, 0x6f5b, 0x41cf, 0x5233]
+            && crate::mods::enabled();
         let label = if self.scale > 1 && super::aya::enabled() {
             if interface::label(st,sh,(u,v,w,h)) {
                 self.interface_page(vram,interface::Art::Labels)
@@ -2030,13 +2126,20 @@ impl Hw {
                 self.energy_label(vram,st,sh,(u,v,w,h))
             }
         } else { None };
-        let mut repl = label.unwrap_or_else(|| self.replacement(vram, st, sh, uv));
+        let mut repl = if panorama {
+            self.square_page(vram).unwrap_or(0)
+        } else {
+            label.unwrap_or_else(|| self.replacement(vram, st, sh, uv))
+        };
         if repl == 0 && self.scale > 1 && super::aya::enabled()
             && plans::marker(st, sh, (u, v, w, h))
         {
             repl = self.plan_page(vram, true).unwrap_or(0);
         }
-        self.shaded(vram, st, sh, Some(uv), &[], |t| {
+        self.shaded(vram, st, sh, Some(uv), &[], |mut t| {
+            if panorama {
+                t.clut |= 0x0100_0000;
+            }
             Self::quad(x0, y0, x1 - 0.0, y1 - 0.0, [u0, v0], [u1, v1], GpuVertex { color: c, repl, ..t })
                 .iter()
                 .map(|q| GpuVertex { pos: [q.pos[0] - 0.5, q.pos[1] - 0.5], ..*q })
@@ -2891,4 +2994,155 @@ mod tests {
     }
 }
 
+#[cfg(test)] #[path="effects_replay.rs"] mod effects_replay;
 #[cfg(test)] #[path="brahman_replay.rs"] mod brahman_replay;
+
+#[test]
+#[ignore = "requires a Square PE2_CAPTURE GPU dump and PE2_SCALE >= 2"]
+fn replay_square_pan() {
+    use crate::runtime::gpu;
+    let dir = std::path::PathBuf::from(std::env::var_os("PE2_CAPTURE").unwrap());
+    let raw = std::fs::read(dir.join("pe2-vram-before.bin")).unwrap();
+    let dump = std::fs::read_to_string(dir.join("pe2-gpudump.txt")).unwrap();
+    let packets: Vec<Vec<u32>> = dump.lines().filter_map(|l| {
+        let text = l.split_once(" words [")?.1.split_once(']')?.0;
+        Some(text.split(", ").map(|s| u32::from_str_radix(s,16).unwrap()).collect())
+    }).collect();
+    gpu::start();
+    let mut guard = gpu::GPU.lock().unwrap();
+    let g = guard.as_mut().unwrap();
+    for (dst, pair) in g.vram.pixels.iter_mut().zip(raw.chunks_exact(2)) {
+        *dst = u16::from_le_bytes([pair[0], pair[1]]);
+    }
+    g.hw.after_cpu_write(0,0,1024,512);
+    g.state.area_x2 = 319;
+    g.state.area_y1 = 272;
+    g.state.area_y2 = 511;
+    g.state.offset_x = 160;
+    g.state.offset_y = 392;
+    let scale = g.hw.scale as u32;
+    let region = (0,272*scale,320*scale,240*scale);
+    let mut previous = None;
+    for shift in [0,1] {
+        for packet in &packets[packets.len()-6..] {
+            let mut p = packet.clone();
+            if p[0] >> 24 == 0x65 {
+                p[1] = (p[1] & 0xffff0000) | ((p[1]+shift) & 65535);
+            }
+            g.command(&p);
+        }
+        assert_eq!(g.hw.vertices.iter().filter(|v| v.clut & 0x0100_0000 != 0).count(), 18);
+        if let Ok(hd) = std::env::var("PE2_EXPECT_SQUARE_HD") {
+            assert!(g.hw.vertices.iter().all(|v| (v.repl != 0) == (hd == "1")));
+        }
+        g.hw.flush(&g.vram);
+        let rgb = gpu::read_card_region(&g.hw.target, region).unwrap();
+        if let Some(old) = previous.as_ref() {
+            let step = 3 * scale as usize;
+            let row = step*320;
+            let old: &Vec<u8> = old;
+            let mismatch = rgb.chunks_exact(row).zip(old.chunks_exact(row))
+                .flat_map(|(a,b)| a[step..].iter().zip(&b[..row-step]))
+                .filter(|(a,b)| a.abs_diff(**b)>1).count();
+            assert_eq!(mismatch,0);
+        } else {
+            let mut png = png::Encoder::new(std::fs::File::create(dir.join("square-replay.png")).unwrap(),region.2,region.3);
+            png.set_color(png::ColorType::Rgb);
+            png.write_header().unwrap().write_image_data(&rgb).unwrap();
+        }
+        previous = Some(rgb);
+    }
+}
+
+#[test]
+#[ignore = "needs PE2_CAPTURE for A8.4, DISC_ROOT, MOTION_ROOT and the HD fountain mod"]
+fn replay_poseidon() {
+    use crate::{mods, runtime::gpu};
+    use std::path::PathBuf;
+    let dir = PathBuf::from(std::env::var_os("PE2_CAPTURE").unwrap());
+    let root = PathBuf::from(std::env::var_os("DISC_ROOT").unwrap());
+    mods::start(&[1, 2].map(|n| root.join(format!("Parasite Eve II (USA) (Disc {n}).chd"))));
+    // A dump has no loading screen to hide the disc catalog scan.
+    for _ in 0..600 {
+        if mods::sheets::catalog().is_some_and(|(_, c)| c.complete) { break; }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let (_, catalog) = mods::sheets::catalog().unwrap();
+    assert!(catalog.complete);
+    let raw = std::fs::read(dir.join("pe2-vram-before.bin")).unwrap();
+    let list = std::fs::read_to_string(dir.join("pe2-gpudump.txt")).unwrap();
+    let packets: Vec<Vec<u32>> = list.lines().filter_map(|l| {
+        let text = l.split_once(" words [")?.1.split_once(']')?.0;
+        Some(text.split(", ").map(|s| u32::from_str_radix(s,16).unwrap()).collect())
+    }).collect();
+    gpu::start();
+    let mut guard = gpu::GPU.lock().unwrap();
+    let g = guard.as_mut().unwrap();
+    g.state.area_x2 = 319;
+    g.state.area_y1 = 272;
+    g.state.area_y2 = 511;
+    g.state.offset_x = 160;
+    g.state.offset_y = 392;
+    for (dst, v) in g.vram.pixels.iter_mut().zip(raw.chunks_exact(2)) {
+        *dst = u16::from_le_bytes([v[0], v[1]]);
+    }
+    g.hw.after_cpu_write(0, 0, 1024, 512);
+    for y in [0, 256] {
+        for x in (320..1024).step_by(64) {
+            let mut col = vec![0; 64 * 256];
+            g.vram.read_rect(x, y, 64, 256, &mut col);
+            g.hw.tracker.upload(x, y, 64, 256, &col);
+        }
+    }
+    let hash = 0xf6d46ad31d4c32f1;
+    for sheet in &catalog.sheets {
+        if matches!(sheet.hash, 0x2625385ef08ef2c1 | 0x6ebf29dc7e18737e | 0xdc0a1f93e29cff0b) {
+            g.hw.tracker.upload(sheet.place.0 as i32, sheet.place.1 as i32, 64,
+                sheet.rows.len() as i32, sheet.rows.as_flattened());
+        }
+    }
+    mods::backgrounds::prepare_view(hash, "fountain test");
+    let bg = mods::background_wait(hash, std::time::Duration::from_secs(5)).unwrap();
+    let layers = [0x87ed3ade7072644e, 0x9ad06ef769cf9ffb, 0x11c3546a0514c5c0]
+        .map(|k| (k, 0x656288388177903a));
+    for key in layers {
+        for _ in 0..500 {
+            if mods::texture(key).is_some() { break; }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(mods::texture(key).is_some());
+    }
+    let s = g.hw.scale as u32;
+    let region = (0,272*s,320*s,240*s);
+    let mut last: Option<Vec<u8>> = None;
+    for (name, id) in [("low",0xab646246d81ae650), ("high",0x7ee832338b502e7e)] {
+        let water = mods::stream_art::fountain_sample(id);
+        g.hw.upload_picture(&g.vram, 0, 272, 320, 240, hash, &bg);
+        g.hw.upload_picture(&g.vram, 384, 256, 176, 144, id, &water);
+        g.hw.copy(384,256,77,272+17,176,144);
+        for packet in &packets { g.command(packet); }
+        for key in layers {
+            assert!(g.hw.atlas.index(key).is_some(), "missing foreground {key:x?}");
+        }
+        g.hw.flush(&g.vram);
+        let rgb = gpu::read_card_region(&g.hw.target, region).unwrap();
+        let file = dir.join(format!("poseidon-{name}.png"));
+        let mut png = png::Encoder::new(std::fs::File::create(file).unwrap(),region.2,region.3);
+        png.set_color(png::ColorType::Rgb);
+        png.write_header().unwrap().write_image_data(&rgb).unwrap();
+        if let Some(prev) = last {
+            let mut changed = 0;
+            for (i, (a, b)) in rgb.chunks_exact(3).zip(prev.chunks_exact(3)).enumerate() {
+                if a != b {
+                    let x = (i as u32 % region.2)/s;
+                    let y = (i as u32 / region.2)/s;
+                    assert!((77..253).contains(&x) && (17..161).contains(&y), "{x} {y}");
+                    changed += 1;
+                }
+            }
+            assert!(changed > 1000);
+            eprintln!("moving pixels: {changed}");
+        }
+        last = Some(rgb);
+    }
+}

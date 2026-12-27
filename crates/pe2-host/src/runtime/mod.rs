@@ -81,9 +81,11 @@ pub fn start(discs: Vec<Box<dyn crate::disc::Disc>>) {
     watch::install_handler();
     watch::start_peek();
     irq::start();
-    vsync::start();
     gpu::start();
     cdrom::start(discs);
+    // VBlank suspends this thread and takes the GPU lock in gpu::latch.
+    // Publish the GPU and drive before scheduling the first interrupt.
+    vsync::start();
 }
 
 /// C entry points for runtime code written in C (port/src) that must not be

@@ -243,14 +243,40 @@ pub fn start() {
     std::thread::Builder::new().name("gamepad".into()).spawn(run).expect("spawn gamepad thread");
 }
 
+// Require a release before accepting a click on first connection or
+// reconnection. A held switch must not immediately close the menu.
+fn touchpad_press(previous: &mut Option<bool>, current: Option<bool>) -> bool {
+    let pressed = *previous == Some(false) && current == Some(true);
+    *previous = current;
+    pressed
+}
+
+#[test]
+fn one_menu_request_per_touchpad_click() {
+    let mut last = None;
+    for (state, want) in [
+        (Some(true), false), (Some(false), false), (Some(true), true),
+        (Some(true), false), (None, false), (Some(true), false),
+        (Some(false), false), (Some(true), true),
+    ] {
+        assert_eq!(touchpad_press(&mut last, state), want);
+    }
+}
+
 fn run_native() {
+    let mut last_click = None;
     let map = crate::controls::gamepad();
     let mut menu = Menu::new();
     let limit = trigger_limit();
     let left = walk_run().map(|w| (w, 0.0));
     let mut triggers = [Trigger::AT_ZERO; 2];
     loop {
-        let pad = crate::dualsense::sample();
+        let sample = crate::dualsense::sample_with_click();
+        if touchpad_press(&mut last_click, sample.map(|(_, click)| click)) && menu.touchpad {
+            // Like the pause chord, never ask Windows to quit during an FMV.
+            crate::pause_menu::ask();
+        }
+        let pad = sample.map(|(pad, _)| pad);
         let (l2, r2) = pad.map_or((0., 0.), |p| p.triggers());
         let held = [triggers[0].update(l2, limit), triggers[1].update(r2, limit)];
         publish(&map, &mut menu, left, pad.map(|p| {
@@ -332,7 +358,12 @@ fn run() {
 
 /// The controller pe2.toml's [input] controller names, if any.
 fn wanted() -> Option<&'static str> {
-    crate::config::get().input.controller.as_deref().filter(|n| !n.is_empty() && *n != "auto")
+    crate::config::get()
+        .input
+        .controller
+        .as_deref()
+        .filter(|n| !n.is_empty() && *n != "auto")
+        .map(crate::dualsense::controller_name)
 }
 
 /// The vibration asked for, unless the setting is off (it may change at
@@ -343,9 +374,10 @@ fn rumble_wanted() -> u32 {
 }
 
 /// The buttons held together for the pause menu ([input] menu_button:
-/// "start_select", the default, "l3_r3" or "off"). Not Guide: Steam keeps
+/// "start_select", the default, "l3_r3", "touchpad" or "off"). Not Guide: Steam keeps
 /// it to itself on the Steam Deck, and Windows for its Game Bar.
 struct Menu {
+    touchpad: bool,
     combo: Option<[Button; 2]>,
     /// The buttons are held (and kept from the game).
     held: bool,
@@ -353,13 +385,30 @@ struct Menu {
 
 impl Menu {
     fn new() -> Menu {
-        let combo = match crate::config::get().input.menu_button.as_deref() {
+        Self::binding(crate::config::get().input.menu_button.as_deref(), wanted() == Some(crate::dualsense::NAME))
+    }
+
+    fn binding(setting: Option<&str>, native: bool) -> Menu {
+        let touchpad = setting == Some("touchpad") && native;
+        let combo = match setting {
+            Some("touchpad") if native => None,
             Some("off") => None,
             Some("l3_r3") => Some([Button::LeftThumb, Button::RightThumb]),
             _ => Some([Button::Start, Button::Select]),
         };
-        Menu { combo, held: false }
+        Menu { touchpad, combo, held: false }
     }
+}
+
+#[test]
+fn native_touchpad_is_an_exclusive_pause_binding() {
+    let m = Menu::binding(Some("touchpad"), true);
+    assert!(m.touchpad && m.combo.is_none());
+    for s in [None, Some("off"), Some("start_select"), Some("l3_r3")] {
+        assert!(!Menu::binding(s, true).touchpad);
+    }
+    assert_eq!(Menu::binding(Some("touchpad"), false).combo, Menu::binding(None, false).combo);
+    assert!(Menu::binding(Some("off"), true).combo.is_none());
 }
 
 /// [input] stick_walk and stick_run.

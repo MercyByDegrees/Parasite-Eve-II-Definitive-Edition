@@ -10,7 +10,12 @@ use std::{
 };
 pub const NAME: &str = "DualSense (native)";
 
-fn decode(b: &[u8], bt: bool) -> Option<(Pad, &'static str)> {
+/// Windows' gilrs mapping gives both DualSense models this older picker name.
+pub fn controller_name(name: &str) -> &str {
+    if name.eq_ignore_ascii_case("PS5 Controller") { NAME } else { name }
+}
+
+fn decode(b: &[u8], bt: bool) -> Option<(Pad, &'static str, bool)> {
     // The controller can change format without re-enumerating. Inspect every frame.
     let (s, k, t, mode) = match (bt, *b.first()?, b.len()) {
         (true, 1, 10 | 78) => (1, 5, 8, "Bluetooth simple"),
@@ -40,7 +45,7 @@ fn decode(b: &[u8], bt: bool) -> Option<(Pad, &'static str)> {
             }
         }
     }
-    Some((Pad::from_sony(b[s..s + 4].try_into().ok()?, tr, bits), mode))
+    Some((Pad::from_sony(b[s..s + 4].try_into().ok()?, tr, bits), mode, b[k + 2] & 2 != 0))
 }
 
 fn open() -> Option<(hid::Hid, bool, String)> {
@@ -60,7 +65,7 @@ fn open() -> Option<(hid::Hid, bool, String)> {
     }
     None
 }
-type Sample = (Pad, &'static str, Instant);
+type Sample = (Pad, bool, Instant);
 static LAST: Mutex<Option<Sample>> = Mutex::new(None);
 fn worker() {
     loop {
@@ -69,12 +74,12 @@ fn worker() {
             let mut last = None;
             let mut valid = Instant::now();
             while let Some(n) = d.read(&mut buf[..if bt { 78 } else { 64 }], 350) {
-                if let Some((pad, mode)) = decode(&buf[..n], bt) {
+                if let Some((pad, mode, click)) = decode(&buf[..n], bt) {
                     if last.is_none() {
                         rumble::connect(&path, bt, d.ids.1);
                     }
                     valid = Instant::now();
-                    *LAST.lock().unwrap() = Some((pad, mode, valid));
+                    *LAST.lock().unwrap() = Some((pad, click, valid));
                     if last != Some(mode) {
                         eprintln!("pe2: input: native DualSense {:04x} / {mode}", d.ids.1);
                         last = Some(mode);
@@ -93,11 +98,17 @@ fn worker() {
     }
 }
 pub fn sample() -> Option<Pad> {
+    sample_with_click().map(|(pad, _)| pad)
+}
+
+// Keep the mechanical touchpad switch separate from the PSX buttons and
+// launcher navigation. Contact coordinates are deliberately ignored.
+pub fn sample_with_click() -> Option<(Pad, bool)> {
     static START: OnceLock<()> = OnceLock::new();
     START.get_or_init(|| {
         thread::Builder::new().name("sony-reader".into()).spawn(worker).expect("DualSense worker");
     });
-    LAST.lock().unwrap().filter(|s| s.2.elapsed() < Duration::from_millis(200)).map(|s| s.0)
+    LAST.lock().unwrap().filter(|s| s.2.elapsed() < Duration::from_millis(200)).map(|s| (s.0, s.1))
 }
 
 // Bounded passive test. No game startup, settings, saves or button data recorded.
@@ -109,7 +120,7 @@ pub fn check() -> std::process::ExitCode {
         let start = Instant::now();
         while count < 32 && start.elapsed() < Duration::from_secs(2) {
             let Some(n) = d.read(&mut b[..if bt { 78 } else { 64 }], 350) else { break };
-            if let Some((_, mode)) = decode(&b[..n], bt) {
+            if let Some((_, mode, _)) = decode(&b[..n], bt) {
                 status = format!("{:04x} {mode}", d.ids.1);
                 count += 1;
             }
@@ -169,6 +180,26 @@ mod tests {
         assert_eq!(a.value(Axis::LeftStickY), 1.);
         assert_eq!(a.value(Axis::RightStickX), 0.);
         assert_eq!(a.triggers(), (0., 190. / 255.));
+    }
+    #[test]
+    fn touchpad_click_is_independent_of_buttons_and_touch_contacts() {
+        for (simple, bt, offset) in [(false, false, 10), (true, true, 7), (false, true, 11)] {
+            let mut b = frame(simple, bt);
+            let (neutral, _, clicked) = decode(&b, bt).unwrap();
+            assert!(!clicked);
+            for state in [1, 2, 3, 4, 0] {
+                b[offset] = state;
+                if !simple { b[34] = 1; }
+                if bt && !simple {
+                    let c = crc::crc(0xa1, &b[..74]);
+                    b[74..].copy_from_slice(&c.to_le_bytes());
+                }
+                let (pad, _, click) = decode(&b, bt).unwrap();
+                assert_eq!(click, state & 2 != 0);
+                if state == 2 { assert!(pad == neutral); }
+                if simple { assert_eq!(decode(&b[..10], bt).unwrap().2, click); }
+            }
+        }
     }
     #[test]
     fn reject_bad_reports() {

@@ -6,21 +6,22 @@
 //! 1. `PE2_HOME`, when set;
 //! 2. `RECOMPLAUNCHER_DATA`, when set: the game's data folder when
 //!    RecompLauncher starts it;
-//! 3. the executable's folder, when a `portable.txt` (any content) sits next
-//!    to it: a portable setup, everything beside pe2.exe;
-//! 4. the folder pe2 runs from, or the executable's, when it already holds
-//!    a pe2.toml (setups from before the data folder, kept as they are);
-//! 5. the system's folder for application data: `%APPDATA%\PE2PC` on
-//!    Windows, `~/Library/Application Support/PE2PC` on macOS, and
-//!    `$XDG_DATA_HOME/pe2pc` (by default `~/.local/share/pe2pc`) elsewhere.
+//! 3. the executable's folder for a PE2DE release, an existing portable
+//!    installation or an executable that already has a local pe2.toml;
+//! 4. an existing working-directory or system profile for legacy builds;
+//! 5. the executable's folder by default.
 //!
 //! The folder is created when something is first written there.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// The settings file's name.
-pub const SETTINGS: &str = "pe2.toml";
+const SETTINGS: &str = "settings/pe2.toml";
+const LEGACY_SETTINGS: &str = "pe2.toml";
+
+fn has_settings(dir: &Path) -> bool {
+    dir.join(SETTINGS).is_file() || dir.join(LEGACY_SETTINGS).is_file()
+}
 
 /// Next to pe2.exe, makes the executable's folder the data folder.
 pub const PORTABLE: &str = "portable.txt";
@@ -33,15 +34,45 @@ pub fn user_dir() -> &'static Path {
         if let Some(dir) = var("PE2_HOME").or_else(|| var("RECOMPLAUNCHER_DATA")) {
             return PathBuf::from(dir);
         }
-        if let Some(dir) = exe_dir().filter(|d| d.join(PORTABLE).is_file()) {
-            return dir;
-        }
-        let existing = [std::env::current_dir().ok(), exe_dir()];
-        if let Some(dir) = existing.into_iter().flatten().find(|d| d.join(SETTINGS).is_file()) {
-            return dir;
-        }
-        system_dir().or_else(exe_dir).unwrap_or_default()
+        default_dir(exe_dir(), std::env::current_dir().ok(), system_dir())
     })
+}
+
+fn default_dir(exe: Option<PathBuf>, cwd: Option<PathBuf>, system: Option<PathBuf>) -> PathBuf {
+    // A newly unpacked distribution must not adopt a different install's
+    // settings or memory cards, even when launched from its working directory.
+    if let Some(dir) = &exe
+        && (dir.join("licenses").is_dir() || dir.join(PORTABLE).is_file() || has_settings(dir))
+    {
+        return dir.clone();
+    }
+    [cwd, system].into_iter().flatten().find(|d| has_settings(d)).or(exe).unwrap_or_default()
+}
+
+#[test]
+fn release_is_portable_without_an_extra_marker_file() {
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("pe2de-portable-{}", std::process::id()));
+    let exe = root.join("release");
+    fs::create_dir_all(exe.join("licenses")).unwrap();
+    fs::write(root.join(LEGACY_SETTINGS), b"another install").unwrap();
+    assert_eq!(default_dir(Some(exe.clone()), Some(root.clone()), Some(root.clone())), exe);
+    fs::remove_dir(exe.join("licenses")).unwrap();
+    assert_eq!(default_dir(Some(exe.clone()), None, Some(root.clone())), root);
+    let path = settings_at(&root);
+    assert_eq!(path, root.join(SETTINGS));
+    assert_eq!(fs::read(&path).unwrap(), b"another install");
+    assert!(!root.join(LEGACY_SETTINGS).exists());
+    assert_eq!(default_dir(Some(root.clone()), None, Some(exe.clone())), root);
+    fs::write(root.join(LEGACY_SETTINGS), b"stale").unwrap();
+    assert_eq!(fs::read(settings_at(&root)).unwrap(), b"another install");
+    assert_eq!(fs::read(root.join(LEGACY_SETTINGS)).unwrap(), b"stale");
+    fs::remove_file(root.join(SETTINGS)).unwrap();
+    fs::remove_file(root.join(LEGACY_SETTINGS)).unwrap();
+    fs::remove_dir(root.join("settings")).unwrap();
+    assert_eq!(default_dir(Some(exe.clone()), None, Some(root.clone())), exe);
+    fs::remove_dir(exe).unwrap();
+    fs::remove_dir(root).unwrap();
 }
 
 /// Whether the data folder is the executable's own folder (portable setup,
@@ -75,7 +106,71 @@ pub fn user_file(name: &str) -> PathBuf {
 
 /// The settings file (which may not exist yet).
 pub fn settings() -> PathBuf {
-    user_dir().join(SETTINGS)
+    settings_at(user_dir())
+}
+
+// Move old portable files only if the destination is still absent. Never
+// replace the player's current settings, even if two launchers race.
+fn migrate(old: &Path, new: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+    std::fs::create_dir_all(new.parent().unwrap())?;
+    let wide = |path: &Path| path.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+    let (src, dst) = (wide(old), wide(new));
+    // SAFETY: NUL-terminated UTF-16 buffers remain alive for the call.
+    if unsafe { MoveFileExW(src.as_ptr(), dst.as_ptr(), 0) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+fn settings_at(home: &Path) -> PathBuf {
+    let path = home.join(SETTINGS);
+    let old = home.join(LEGACY_SETTINGS);
+    if !path.is_file() && old.is_file() && migrate(&old, &path).is_err() && !path.is_file() {
+        // A read-only installation can still load its existing configuration.
+        return old;
+    }
+    path
+}
+
+/// Keep one previous attempt so a retry doesn't erase the failed startup.
+pub fn new_log() -> std::io::Result<std::fs::File> {
+    new_log_at(user_dir())
+}
+
+fn new_log_at(home: &Path) -> std::io::Result<std::fs::File> {
+    let dir = home.join("logs");
+    std::fs::create_dir_all(&dir)?;
+    let current = dir.join("pe2.log");
+    let previous = dir.join("pe2.previous.log");
+    if current.is_file() {
+        let _ = std::fs::rename(&current, &previous);
+    } else if home.join("pe2.log").is_file() {
+        let _ = migrate(&home.join("pe2.log"), &previous);
+    }
+    std::fs::File::create(current)
+}
+
+#[test]
+fn clean_install_and_log_rotation() {
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("pe2de-logs-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    assert_eq!(settings_at(&root), root.join(SETTINGS));
+    assert!(!root.join("settings").exists());
+    fs::write(root.join("pe2.log"), b"legacy").unwrap();
+    drop(new_log_at(&root).unwrap());
+    assert!(!root.join("pe2.log").exists());
+    assert_eq!(fs::read(root.join("logs/pe2.previous.log")).unwrap(), b"legacy");
+    fs::write(root.join("logs/pe2.log"), b"first try").unwrap();
+    drop(new_log_at(&root).unwrap());
+    assert_eq!(fs::read(root.join("logs/pe2.previous.log")).unwrap(), b"first try");
+    assert_eq!(fs::metadata(root.join("logs/pe2.log")).unwrap().len(), 0);
+    fs::write(root.join(LEGACY_SETTINGS), b"preserve").unwrap();
+    fs::write(root.join("settings"), b"blocked").unwrap();
+    assert_eq!(settings_at(&root), root.join(LEGACY_SETTINGS));
+    fs::remove_dir_all(root).unwrap();
 }
 
 /// Opens the folder of the player's files in the system's file manager,
@@ -90,11 +185,6 @@ pub fn open_user_dir(failed: impl FnOnce(String) + Send + 'static) {
 /// Opens `dir` in the system's file manager, as open_user_dir does.
 pub fn open_dir(dir: PathBuf, failed: impl FnOnce(String) + Send + 'static) {
     open_with_system(dir.into_os_string(), failed);
-}
-
-/// Opens the web page at `url` in the system's browser.
-pub fn open_url(url: &str, failed: impl FnOnce(String) + Send + 'static) {
-    open_with_system(url.into(), failed);
 }
 
 /// Hands `target` (a folder or a web address) to what the system opens it

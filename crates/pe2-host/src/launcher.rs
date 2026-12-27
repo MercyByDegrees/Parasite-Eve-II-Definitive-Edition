@@ -21,23 +21,15 @@ use std::sync::{Arc, OnceLock};
 
 use eframe::egui;
 mod cover;
+mod pack;
+use pack::PackProgress;
 use cover::{Art, Theme};
 
 use crate::controls::{BUTTONS, RESERVED_KEYS, key_code, key_label, pad_button, pad_label};
-
-/// Where players share PE2PC's mods (the Mods screen's button).
-const MODS_PAGE: &str = "https://gamebanana.com/games/26329";
-
-/// The program that makes language mods from other releases' discs
-/// (crates/pe2-lang-import, in the same zip), when it sits next to pe2.
-const IMPORTER: &str = if cfg!(windows) { "pe2-lang-import.exe" } else { "pe2-lang-import" };
+use crate::runtime::memcard;
 
 /// The template of a new pe2.toml: the documented example.
 const EXAMPLE: &str = include_str!("../../../pe2.example.toml");
-
-/// Original PE2PC splash, retained for the game startup credits.
-pub const BACKGROUND: &[u8] = include_bytes!("../res/launcher_bg.webp");
-pub const LOGO: &[u8] = include_bytes!("../res/launcher_logo.webp");
 
 /// The window's size, the background's.
 const WINDOW: [f32; 2] = [1120.0, 630.0];
@@ -226,7 +218,7 @@ impl Focus {
 }
 
 /// Displays paths inside a portable installation relative to the executable's
-/// folder (e.g. `.\mods`).
+/// folder (e.g. `.\memcards`).
 fn shown_path(p: &std::path::Path) -> String {
     if crate::paths::is_portable()
         && let Ok(exe) = std::env::current_exe()
@@ -282,8 +274,8 @@ enum Icon {
     Play,
     Settings,
     Controls,
-    Mods,
     Setup,
+    PackUpdate,
     Exit,
 }
 
@@ -294,8 +286,8 @@ impl Icon {
             Icon::Play => '\u{E768}',
             Icon::Settings => '\u{E713}',
             Icon::Controls => '\u{E7FC}',
-            Icon::Mods => '\u{EA86}',
             Icon::Setup => '\u{E7F4}',
+            Icon::PackUpdate => '\u{E896}',
             Icon::Exit => '\u{F3B1}',
         }
     }
@@ -326,17 +318,6 @@ impl Icon {
                 painter.circle_filled(p(4.5, 1.5), 1.6, colour);
                 painter.circle_filled(p(7.5, -1.5), 1.6, colour);
             }
-            // A puzzle piece: a square with knobs on two sides.
-            Icon::Mods => {
-                painter.rect_stroke(
-                    Rect::from_center_size(p(-1.5, 1.5), vec2(14.0, 14.0)),
-                    1.5,
-                    line,
-                    StrokeKind::Middle,
-                );
-                painter.circle_filled(p(-1.5, -7.5), 3.3, colour);
-                painter.circle_filled(p(7.5, 1.5), 3.3, colour);
-            }
             // A monitor on its stand.
             Icon::Setup => {
                 painter.rect_stroke(
@@ -347,6 +328,11 @@ impl Icon {
                 );
                 painter.line_segment([p(0.0, 4.5), p(0.0, 8.0)], line);
                 painter.line_segment([p(-5.0, 8.5), p(5.0, 8.5)], line);
+            }
+            Icon::PackUpdate => {
+                painter.line_segment([p(0., -9.), p(0., 5.)], line);
+                painter.line(vec![p(-6., -1.), p(0., 5.), p(6., -1.)], line);
+                painter.line_segment([p(-9., 9.), p(9., 9.)], line);
             }
             // A door, and an arrow going out of it.
             Icon::Exit => {
@@ -419,7 +405,7 @@ fn translations() -> &'static [HashMap<String, String>] {
     })
 }
 
-/// The [gameplay] options (quality of life), all off by default: each key,
+/// The [gameplay] options (quality of life): each key,
 /// and its label in English and Portuguese, in GAMEPLAY_CARDS' groups.
 const GAMEPLAY: [(&str, &str, &str); 9] = [
     ("fast_camera_changes", "Fast camera changes", "Troca de câmera rápida"),
@@ -455,7 +441,7 @@ struct Settings {
     interpolation: bool,
     crt: bool,
     integer_scaling: bool,
-    /// [video] widescreen: the 16:9 view (experimental).
+    /// [video] widescreen: the 16:9 view.
     widescreen: bool,
     /// [video] hd_fonts.
     hd_fonts: bool,
@@ -463,19 +449,16 @@ struct Settings {
     graphics_api: String,
     /// [video] window_size: "auto" or "<width>x<height>" in pixels.
     window_size: String,
-    /// [mods] enabled and dump.
-    mods_enabled: bool,
     /// [audio] volume, 0-100 in steps of 10.
     volume: i64,
     fullscreen: bool,
     hide_cursor: bool,
-    /// Empty: the default card in memcards/ in the folder of the player's
-    /// files (paths.rs).
-    card: String,
+    /// Empty entries use their own default card in memcards/ (paths.rs).
+    cards: [String; 2],
     /// Player 1's controller by name; empty: the one last used.
     controller: String,
     vibration: bool,
-    /// [input] menu_button: "start_select", "l3_r3" or "off".
+    /// [input] menu_button: "start_select", "l3_r3", "touchpad" or "off".
     menu_button: String,
     /// [input] trigger_press, 15-95 percent.
     trigger_press: i64,
@@ -503,11 +486,28 @@ fn percents(values: &[i64], now: i64, original: Option<&str>) -> Vec<(i64, Strin
     all.iter().map(|&v| (v, original.filter(|_| v == 0).map_or_else(|| format!("{v}%"), str::to_string))).collect()
 }
 
+fn controller_options(lang: Lang, names: &[String], saved: &str) -> Vec<(String, String)> {
+    use crate::dualsense::{NAME, controller_name};
+    let mut options = vec![(String::new(), lang.t("Last one used", "O último usado").to_string())];
+    for name in names {
+        if controller_name(name) != NAME {
+            options.push((name.clone(), name.clone()));
+        }
+    }
+    options.push((NAME.into(), NAME.into()));
+    // Keep disconnected devices selectable without reintroducing the old PS5 entry.
+    if !saved.is_empty() && controller_name(saved) != NAME && !names.iter().any(|n| n == saved) {
+        options.push((saved.into(), saved.into()));
+    }
+    options
+}
+
 impl Settings {
     fn load(doc: &toml_edit::DocumentMut) -> Settings {
         let get = |table: &str, key: &str| doc.get(table).and_then(|t| t.get(key));
         let text = |table: &str, key: &str| get(table, key).and_then(|v| v.as_str()).unwrap_or("").to_string();
         let flag = |table: &str, key: &str, default: bool| get(table, key).and_then(|v| v.as_bool()).unwrap_or(default);
+        let enhancement = |section, key| flag(section, key, crate::settings::default_flag(section, key));
         Settings {
             language: Lang::from_code(get("general", "language").and_then(|v| v.as_str())),
             confirm_exit: flag("general", "confirm_exit", true),
@@ -522,10 +522,10 @@ impl Settings {
             perspective: flag("video", "perspective", true),
             bilinear: get("video", "texture_filter").and_then(|v| v.as_str()) == Some("bilinear"),
             smooth_backgrounds: get("video", "background_filter").and_then(|v| v.as_str()) == Some("bicubic"),
-            interpolation: flag("video", "frame_interpolation", true),
+            interpolation: enhancement("video", "frame_interpolation"),
             crt: flag("video", "crt", false),
             integer_scaling: flag("video", "integer_scaling", false),
-            widescreen: flag("video", "widescreen", false),
+            widescreen: enhancement("video", "widescreen"),
             hd_fonts: flag("video", "hd_fonts", true),
             graphics_api: get("video", "graphics_api")
                 .and_then(|v| v.as_str())
@@ -536,19 +536,19 @@ impl Settings {
                 .and_then(|v| v.as_str())
                 .and_then(crate::video::parse_size)
                 .map_or_else(|| "auto".to_string(), |(w, h)| format!("{w}x{h}")),
-            mods_enabled: flag("mods", "enabled", true),
             volume: get("audio", "volume").and_then(|v| v.as_integer()).unwrap_or(100).clamp(0, 100) / 10 * 10,
             fullscreen: flag("video", "fullscreen", false),
             hide_cursor: flag("video", "hide_cursor", true),
-            card: text("memcard", "slot1"),
+            cards: [text("memcard", "slot1"), text("memcard", "slot2")],
             controller: get("input", "controller")
                 .and_then(|v| v.as_str())
                 .filter(|n| *n != "auto")
+                .map(crate::dualsense::controller_name)
                 .unwrap_or("")
                 .to_string(),
             vibration: flag("input", "vibration", true),
             menu_button: match get("input", "menu_button").and_then(|v| v.as_str()) {
-                Some(m @ ("l3_r3" | "off")) => m.to_string(),
+                Some(m @ ("l3_r3" | "touchpad" | "off")) => m.to_string(),
                 _ => "start_select".to_string(),
             },
             trigger_press: get("input", "trigger_press")
@@ -577,8 +577,29 @@ impl Settings {
                     .unwrap_or(b.pad)
                     .to_string()
             }),
-            gameplay: std::array::from_fn(|i| flag("gameplay", GAMEPLAY[i].0, false)),
+            gameplay: std::array::from_fn(|i| enhancement("gameplay", GAMEPLAY[i].0)),
         }
+    }
+
+    /// Validate both slots before creating anything. Leaving the setup step
+    /// only checks paths, so going back or cancelling never creates cards.
+    fn prepare_cards(&self, root: &Path, create: bool) -> Result<(), String> {
+        let mut missing = Vec::new();
+        for (i, card) in self.cards.iter().enumerate() {
+            let card = card.trim();
+            let path = if card.is_empty() { memcard::default_path(root, i) } else { root.join(card) };
+            if card.is_empty() && !path.try_exists().map_err(|e| format!("{}: {e}", path.display()))? {
+                missing.push(path);
+            } else {
+                memcard::check_image(&path).map_err(|e| format!("Slot {} ({}): {e}", i + 1, path.display()))?;
+            }
+        }
+        if create {
+            for path in missing {
+                memcard::create_default(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            }
+        }
+        Ok(())
     }
 
     /// Writes the options into `doc`, keeping everything else in it.
@@ -599,7 +620,8 @@ impl Settings {
         };
         path("discs", "disc1", &self.discs[0]);
         path("discs", "disc2", &self.discs[1]);
-        path("memcard", "slot1", &self.card);
+        path("memcard", "slot1", &self.cards[0]);
+        path("memcard", "slot2", &self.cards[1]);
         doc["video"]["scale"] = value(self.scale);
         doc["video"]["subpixel"] = value(self.subpixel);
         doc["video"]["perspective"] = value(self.perspective);
@@ -612,7 +634,6 @@ impl Settings {
         doc["video"]["hd_fonts"] = value(self.hd_fonts);
         doc["video"]["graphics_api"] = value(self.graphics_api.as_str());
         doc["video"]["window_size"] = value(self.window_size.as_str());
-        doc["mods"]["enabled"] = value(self.mods_enabled);
         if !doc.contains_table("audio") {
             doc["audio"] = toml_edit::table();
         }
@@ -658,32 +679,23 @@ fn check_disc(path: &str, disc: usize, lang: Lang) -> Result<(), String> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum FileRow {
+    Disc(usize),
+    Card(usize),
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Screen {
     Main,
     /// The first-run setup, at a step.
     Setup(u8),
+    PackUpdate,
     Settings,
     Controls,
-    Mods,
 }
 
-/// A mod as the Mods screen edits it: on or off, and its place in the
-/// order (the list's order; the first wins).
-struct ModRow {
-    dir: PathBuf,
-    name: String,
-    about: String,
-    enabled: bool,
-    /// As it was, to write only what changed: on or off, and where in the
-    /// list.
-    was_enabled: bool,
-    was_at: usize,
-}
-
-/// An install from a .zip on its thread: the folder it went into, once
-/// done (or why it failed).
-type InstallJob = Arc<std::sync::Mutex<Option<Result<PathBuf, String>>>>;
+type InstallJob = Arc<std::sync::Mutex<Option<Result<String, String>>>>;
 
 struct Launcher {
     file: PathBuf,
@@ -701,6 +713,7 @@ struct Launcher {
     capture: Option<(bool, usize)>,
     /// Settings: the tab shown (general, graphics, discs and cards).
     settings_tab: usize,
+    setup_tab: usize,
     /// Controllers, for their names and to catch their buttons: gilrs, or
     /// XInput where it cannot start (with the slots' last readings).
     native_last: Option<crate::xinput::Pad>,
@@ -729,14 +742,14 @@ struct Launcher {
     /// The main screen's chosen button, and the other screens' focus.
     menu_focus: usize,
     focus: Focus,
-    /// The Mods screen's list.
-    mods: Vec<ModRow>,
-    /// A mod being installed from a .zip (its result once done), and what
-    /// the last install came to.
     install_job: Option<InstallJob>,
+    hd_progress: Option<PackProgress>,
+    update_check: Option<std::sync::mpsc::Receiver<crate::pack_store::Release>>,
+    pack_update: Option<crate::pack_store::Release>,
+    hd_installed: bool,
+    hd_version: String,
+    saved_download: u64,
     install_status: Option<Result<String, String>>,
-    /// The language importer running (set once it is closed).
-    importing: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 /// The pe2.toml name of a key egui reports ("A" -> "KeyA", "Num1" ->
@@ -774,6 +787,7 @@ impl Launcher {
             message: None,
             pad_tab: false,
             settings_tab: 0,
+            setup_tab: 0,
             capture: None,
             native_last: None,
             gilrs: None,
@@ -791,10 +805,14 @@ impl Launcher {
             stick: [0; 2],
             menu_focus: 0,
             focus: Focus::default(),
-            mods: Vec::new(),
             install_job: None,
+            hd_progress: None,
+            update_check: crate::pack_store::check_installed(),
+            pack_update: None,
+            hd_installed: crate::pack_store::installed(),
+            hd_version: crate::pack_store::installed_version(),
+            saved_download: crate::pack_store::saved_bytes(None),
             install_status: None,
-            importing: None,
         };
         launcher.gilrs = gilrs::Gilrs::new().ok();
         if launcher.gilrs.is_none() {
@@ -856,6 +874,12 @@ impl Launcher {
     }
 
     fn save(&mut self) {
+        if (matches!(self.screen, Screen::Setup(_)) || self.edit.cards != self.saved.cards)
+            && let Err(e) = self.edit.prepare_cards(crate::paths::user_dir(), true)
+        {
+            self.message = Some(e);
+            return;
+        }
         self.edit.store(&mut self.doc);
         if let Some(dir) = self.file.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -889,12 +913,12 @@ impl Launcher {
             // Without one to share, a console program would get a new
             // console window; and the standard handles left by the console
             // the launcher let go are not valid to pass on. The game's log
-            // goes to pe2.log in the folder of the player's files instead.
+            // goes to logs/pe2.log in the data folder.
             use std::os::windows::process::CommandExt;
             use std::process::Stdio;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(CREATE_NO_WINDOW).stdin(Stdio::null()).stdout(Stdio::null());
-            match std::fs::File::create(crate::paths::user_file("pe2.log")).ok() {
+            match crate::paths::new_log().ok() {
                 Some(file) => command.stderr(file),
                 None => command.stderr(Stdio::null()),
             };
@@ -973,6 +997,9 @@ impl Launcher {
         } else if !enabled {
             text = text.gamma_multiply(0.55);
         }
+        if icon == Icon::PackUpdate && enabled && !lit {
+            text = if light { Color32::from_rgb(4, 77, 76) } else { Color32::from_rgb(91, 243, 218) };
+        }
         let center = pos2(rect.left() + 36.0, rect.center().y);
         let ink = if lit { accent } else { text };
         match icon {
@@ -994,7 +1021,12 @@ impl Launcher {
             }
             _ => icon.draw(p, center, ink),
         }
-        p.text(pos2(rect.left() + 69., center.y), egui::Align2::LEFT_CENTER, label, FontId::proportional(22.), text);
+        let mut size = 22.;
+        if icon == Icon::PackUpdate {
+            let width = p.layout_no_wrap(label.to_owned(), FontId::proportional(size), text).size().x;
+            size *= ((rect.width() - 109.) / width).min(1.);
+        }
+        p.text(pos2(rect.left() + 69., center.y), egui::Align2::LEFT_CENTER, label, FontId::proportional(size), text);
         response
     }
 
@@ -1023,14 +1055,23 @@ impl Launcher {
                 ink,
             );
         }
-        let buttons = vec![
+        let mut buttons = vec![
             (Icon::Play, lang.t("Play", "Jogar"), ready && !running),
             (Icon::Settings, lang.t("Settings", "Configurações"), !running),
             (Icon::Controls, lang.t("Controls", "Controles"), !running),
-            (Icon::Mods, lang.t("Mods", "Mods"), !running),
             (Icon::Setup, lang.t("Setup", "Configuração inicial"), !running),
-            (Icon::Exit, lang.t("Exit", "Sair"), true),
         ];
+        let update_label;
+        if let Some(pack) = &self.pack_update {
+            let label = if self.saved_download > 0 {
+                lang.t("Resume update", "Retomar atualização")
+            } else {
+                lang.t("Update pack", "Atualizar pacote")
+            };
+            update_label = format!("{label}  ·  {}", pack.version());
+            buttons.push((Icon::PackUpdate, update_label.as_str(), !running));
+        }
+        buttons.push((Icon::Exit, lang.t("Exit", "Sair"), true));
         // The controller's or keyboard's choice: up and down skip the
         // buttons that are off; Accept (or Enter) presses.
         let keys = ui.ctx().input(|i| {
@@ -1052,7 +1093,7 @@ impl Launcher {
             self.menu_focus = step(self.menu_focus, true);
         }
         let pressed = (self.nav.contains(&Nav::Accept) || keys.2).then_some(self.menu_focus);
-        let row = full.height() * 0.079;
+        let row = full.height() * if self.pack_update.is_some() { 0.081 } else { 0.09 };
         let menu_width = (full.width() * 0.30).max(260.).min(385.);
         for (k, (icon, label, enabled)) in buttons.into_iter().enumerate() {
             let rect = Rect::from_min_size(pos2(x - menu_width / 2., top + row * k as f32), vec2(menu_width, row));
@@ -1072,15 +1113,12 @@ impl Launcher {
                         self.capture = None;
                         self.go(Screen::Controls);
                     }
-                    Icon::Mods => {
-                        self.edit = self.saved.clone();
-                        self.load_mods();
-                        self.go(Screen::Mods);
-                    }
                     Icon::Setup => {
                         self.edit = self.saved.clone();
+                        self.recheck();
                         self.go(Screen::Setup(0));
                     }
+                    Icon::PackUpdate => self.begin_update(ui.ctx()),
                     Icon::Exit => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
                 }
             }
@@ -1105,7 +1143,7 @@ impl Launcher {
         p.text(
             pos2(full.right() - 45., baseline),
             Align2::RIGHT_CENTER,
-            concat!("Powered by PE2PC   /   v", env!("CARGO_PKG_VERSION")),
+            "Powered by PE2PC",
             FontId::proportional(14.),
             ink,
         );
@@ -1149,33 +1187,34 @@ impl Launcher {
         }
     }
 
-    /// A disc's path, or the memory card's (`disc` None): a text field and a
+    /// A disc or memory card path: a text field and a
     /// Browse button (the item the controller focuses; A browses).
-    fn path_row(&mut self, ui: &mut egui::Ui, disc: Option<usize>) {
+    fn path_row(&mut self, ui: &mut egui::Ui, row: FileRow) {
         let lang = self.lang();
         ui.horizontal(|ui| {
-            let (text, hint) = match disc {
-                None => (&mut self.edit.card, lang.t("default (memcards folder)", "padrão (pasta memcards)")),
-                Some(d) => (&mut self.edit.discs[d], ""),
+            let (text, hint) = match row {
+                FileRow::Card(i) => {
+                    ui.label(format!("{} {}", lang.t("Slot", "Slot"), i + 1));
+                    (&mut self.edit.cards[i], lang.t("default (memcards folder)", "padrão (pasta memcards)"))
+                }
+                FileRow::Disc(d) => (&mut self.edit.discs[d], ""),
             };
-            let changed = ui.add(egui::TextEdit::singleline(text).hint_text(hint).desired_width(520.0)).changed();
+            let mut changed = ui.add(egui::TextEdit::singleline(text).hint_text(hint).desired_width((ui.available_width() - 120.0).clamp(130.0, 520.0))).changed();
             if self.focus.button(ui, lang.t("Browse...", "Procurar..."), true) {
-                let picked = match disc {
-                    None => rfd::FileDialog::new().add_filter("Memory card", &["mcd", "mcr"]).save_file(),
-                    Some(_) => rfd::FileDialog::new().add_filter("CD image", &["chd", "cue"]).pick_file(),
+                let picked = match row {
+                    FileRow::Card(_) => rfd::FileDialog::new().add_filter(lang.t("Memory card", "Memory card"), &["mcd", "mcr"]).pick_file(),
+                    FileRow::Disc(_) => rfd::FileDialog::new().add_filter("CD image", &["chd", "cue"]).pick_file(),
                 };
                 if let Some(p) = picked {
-                    match disc {
-                        None => self.edit.card = setting_path(&p),
-                        Some(d) => {
-                            self.edit.discs[d] = setting_path(&p);
-                            self.checks[d] = Some(check_disc(&self.edit.discs[d], d, lang));
-                        }
-                    }
+                    *text = setting_path(&p);
+                    changed = true;
                 }
             }
-            if let (true, Some(d)) = (changed, disc) {
-                self.checks[d] = Some(check_disc(&self.edit.discs[d], d, lang));
+            if changed {
+                match row {
+                    FileRow::Disc(d) => self.checks[d] = Some(check_disc(text, d, lang)),
+                    FileRow::Card(_) => self.message = None,
+                }
             }
         });
     }
@@ -1196,18 +1235,36 @@ impl Launcher {
                     None => ui.label(""),
                 };
             });
-            self.path_row(ui, Some(d));
+            self.path_row(ui, FileRow::Disc(d));
         }
         if cards {
             self.cards(ui);
         }
     }
 
-    /// The memory card picker (port 1, the only one the game uses).
+    /// Both configured cards, including the spare.
     fn cards(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
-        ui.label(lang.t("Memory card", "Memory card"));
-        self.path_row(ui, None);
+        ui.spacing_mut().item_spacing.y = 6.0;
+        ui.label(lang.t(
+            "Choose an existing .mcd file for either slot. PE2DE uses it in place. The game saves and loads in Slot 1. Slot 2 is a spare.",
+            "Escolha um arquivo .mcd para usar no local original em qualquer slot. O PE2DE salva e carrega no Slot 1. O Slot 2 é reserva.",
+        ));
+        if crate::paths::is_portable() {
+            ui.label(lang.t(
+                "PE2DE creates one card per empty slot in the memcards folder beside PE2DE.exe. Existing cards are kept.",
+                "Deixe ambos em branco para ter dois cartões. O PE2DE cria um cartão por slot vazio na pasta memcards ao lado de PE2DE.exe e mantém os cartões existentes.",
+            ));
+        } else {
+            ui.label(lang.t(
+                "PE2DE creates a card for each empty slot in the folder below. Existing cards are kept.",
+                "O PE2DE cria um cartão por slot vazio na pasta abaixo e mantém os cartões existentes.",
+            ));
+            ui.weak(shown_path(&crate::paths::user_dir().join("memcards")));
+        }
+        for i in 0..2 {
+            self.path_row(ui, FileRow::Card(i));
+        }
     }
 
     /// The picture's settings: resolution, look, window.
@@ -1241,16 +1298,6 @@ impl Launcher {
         );
         f.checkbox(
             ui,
-            &mut e.widescreen,
-            lang.t("Widescreen 16:9 (Experimental)", "Widescreen 16:9 (Experimental)"),
-            true,
-        );
-        ui.label(lang.t(
-            "In the field the scene is enlarged to fill 16:9, cut a little above and below (never stretched); the right stick or Page Up / Page Down looks up and down. The interface stays in a 4:3 frame in the middle. The title, menus, loading screens and movies stay 4:3.",
-            "No jogo, a cena é ampliada para preencher 16:9, cortando um pouco em cima e embaixo (nunca esticada); o analógico direito ou Page Up / Page Down olham para cima e para baixo. A interface fica num quadro 4:3 no meio. Título, menus, telas de carregamento e filmes continuam 4:3.",
-        ));
-        f.checkbox(
-            ui,
             &mut e.fullscreen,
             lang.t("Start in full screen (Alt+Enter toggles)", "Iniciar em tela cheia (Alt+Enter alterna)"),
             true,
@@ -1263,7 +1310,7 @@ impl Launcher {
         );
     }
 
-    /// What the higher resolutions add: precision, smoothing, motion.
+    /// Widescreen works at every scale. The other enhancements require a higher resolution.
     fn enhancements(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
         let (f, e) = (&mut self.focus, &mut self.edit);
@@ -1299,6 +1346,16 @@ impl Launcher {
             lang.t("Smooth motion (60 fps)", "Movimento suave (60 fps)"),
             hi && e.subpixel,
         );
+        f.checkbox(
+            ui,
+            &mut e.widescreen,
+            lang.t("Widescreen 16:9", "Widescreen 16:9"),
+            true,
+        );
+        ui.label(lang.t(
+            "In the field the scene is enlarged to fill 16:9, cut a little above and below (never stretched); the right stick or Page Up / Page Down looks up and down. The interface stays in a 4:3 frame in the middle. The title, menus, loading screens and movies stay 4:3.",
+            "No jogo, a cena é ampliada para preencher 16:9, cortando um pouco em cima e embaixo (nunca esticada); o analógico direito ou Page Up / Page Down olham para cima e para baixo. A interface fica num quadro 4:3 no meio. Título, menus, telas de carregamento e filmes continuam 4:3.",
+        ));
     }
 
     fn language(&mut self, ui: &mut egui::Ui, label: &str) {
@@ -1312,8 +1369,8 @@ impl Launcher {
 
     fn setup_screen(&mut self, ui: &mut egui::Ui, step: u8) {
         let lang = self.lang();
-        ui.heading(lang.t("Setup", "Configuração inicial"));
-        ui.label(egui::RichText::new(format!("{} {} / 4", lang.t("Step", "Passo"), step + 1)).weak());
+        self.install_finished();
+        self.setup_header(ui, step);
         ui.add_space(10.0);
         match step {
             0 => card(ui, lang.t("Welcome", "Boas-vindas"), |ui| {
@@ -1324,20 +1381,26 @@ impl Launcher {
                 ));
             }),
             1 => card(ui, lang.t("Discs", "Discos"), |ui| self.files(ui, false)),
-            2 => card(ui, lang.t("Memory cards", "Memory cards"), |ui| {
-                ui.label(lang.t(
-                    "Saves go to a memory card image. Leave empty for the default one in the memcards folder of PE2PC's data folder; DuckStation's .mcd cards work too.",
-                    "Os saves ficam numa imagem de memory card. Deixe vazio para usar a padrão na pasta memcards da pasta de dados do PE2PC; os cartões .mcd do DuckStation também funcionam.",
-                ));
-                self.cards(ui);
-            }),
+            2 => {
+                egui::ScrollArea::vertical().max_height(ui.available_height() - 60.).show(ui, |ui| {
+                    card(ui, lang.t("Memory cards", "Memory cards"), |ui| self.cards(ui));
+                });
+            }
+            4 => card(ui, "Definitive Pack", |ui| self.pack_controls(ui)),
             _ => {
-                ui.columns(2, |cols| {
-                    card(&mut cols[0], lang.t("Picture", "Imagem"), |ui| self.picture(ui));
-                    card(&mut cols[1], lang.t("Enhancements", "Melhorias"), |ui| self.enhancements(ui));
+                let names = [lang.t("Picture", "Imagem"), lang.t("Enhancements", "Melhorias")];
+                self.focus.tabs(ui, &mut self.setup_tab, &names);
+                ui.add_space(6.0);
+                egui::ScrollArea::vertical().id_salt(self.setup_tab).max_height(ui.available_height() - 60.).show(ui, |ui| {
+                    if self.setup_tab == 0 {
+                        self.picture(ui);
+                    } else {
+                        self.enhancements(ui);
+                    }
                 });
             }
         }
+        if self.install_job.is_some() { return; }
         if step == 1 && !self.checks[0].as_ref().is_some_and(|c| c.is_ok()) {
             ui.add_space(8.0);
             ui.label(lang.t(
@@ -1353,13 +1416,21 @@ impl Launcher {
             if step > 0 && self.focus.button(ui, lang.t("Back", "Voltar"), true) {
                 go = Some(Screen::Setup(step - 1));
             }
-            if step < 3 {
+            if step < 4 {
                 if self.focus.button(ui, lang.t("Next", "Avançar"), step != 1 || discs_ok) {
-                    go = Some(Screen::Setup(step + 1));
+                    if step == 2 && let Err(e) = self.edit.prepare_cards(crate::paths::user_dir(), false) {
+                        self.message = Some(e);
+                    } else {
+                        self.message = None;
+                        go = Some(Screen::Setup(step + 1));
+                    }
                 }
-            } else if self.focus.button(ui, lang.t("Finish", "Concluir"), true) {
-                self.save();
-                go = Some(Screen::Main);
+            } else {
+                let finish = if self.hd_installed { lang.t("Finish", "Concluir") } else { lang.t("Skip for now", "Pular por enquanto") };
+                if self.focus.button(ui, finish, discs_ok) {
+                    self.save();
+                    if self.message.is_none() { go = Some(Screen::Main); }
+                }
             }
             if ready && self.focus.button(ui, lang.t("Cancel", "Cancelar"), true) {
                 self.edit = self.saved.clone();
@@ -1375,6 +1446,10 @@ impl Launcher {
     /// Shows another screen, its focus on its first item.
     fn go(&mut self, screen: Screen) {
         if self.screen == Screen::Controls { crate::dualsense::rumble::cancel_test(); }
+        if !matches!((self.screen, screen), (Screen::Setup(_), Screen::Setup(_))) {
+            self.install_status = None;
+            self.setup_tab = 0;
+        }
         self.screen = screen;
         self.focus.reset();
     }
@@ -1384,12 +1459,12 @@ impl Launcher {
         check_disc(&self.saved.discs[0], 0, self.lang()).is_ok()
     }
 
-    /// The QoL tab: [gameplay]'s options, in their groups.
+    /// The Enhancements tab groups the gameplay options.
     fn gameplay(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
         ui.label(lang.t(
-            "Changes to how the game plays, all off by default (also in the pause menu's Options > Gameplay).",
-            "Mudanças no jeito de jogar, todas desligadas por padrão (também no menu de pausa, Opções > Gameplay).",
+            "You can also change these settings in the pause menu under Options > Gameplay.",
+            "Você também pode mudar estes ajustes no menu de pausa em Opções > Gameplay.",
         ));
         ui.add_space(8.0);
         // The first two side by side, the rest below.
@@ -1430,7 +1505,7 @@ impl Launcher {
         let tabs = [
             lang.t("General", "Geral"),
             lang.t("Graphics", "Gráficos"),
-            lang.t("QoL", "QoL"),
+            lang.t("Enhancements", "Melhorias"),
             lang.t("Discs", "Discos"),
         ];
         let mut tab = self.settings_tab;
@@ -1463,7 +1538,7 @@ impl Launcher {
                     self.focus.checkbox(
                         ui,
                         &mut self.edit.discord,
-                        lang.t("Show the game on Discord", "Mostrar o jogo no Discord"),
+                        "Discord Rich Presence",
                         true,
                     );
                 });
@@ -1475,8 +1550,8 @@ impl Launcher {
                 ui.add_space(12.0);
                 card(ui, lang.t("Data folder", "Pasta de dados"), |ui| {
                     ui.label(lang.t(
-                        "Settings, memory cards, screenshots, mods and what the extract saves.",
-                        "Configurações, memory cards, capturas, mods e o que a extração salva.",
+                        "Settings, memory cards, screenshots and the Definitive Pack.",
+                        "Configurações, memory cards, capturas e o pacote Definitive.",
                     ));
                     ui.horizontal(|ui| {
                         if self.focus.button(ui, lang.t("Open", "Abrir"), true) {
@@ -1634,15 +1709,7 @@ impl Launcher {
                             }
                             (None, None) => Vec::new(),
                         };
-                        let mut options = vec![(String::new(), lang.t("Last one used", "O último usado").to_string())];
-                        options.extend(names.iter().map(|n| (n.clone(), n.clone())));
-                        options.push((crate::dualsense::NAME.into(), crate::dualsense::NAME.into()));
-                        if !self.edit.controller.is_empty()
-                            && self.edit.controller != crate::dualsense::NAME
-                            && !names.contains(&self.edit.controller)
-                        {
-                            options.push((self.edit.controller.clone(), self.edit.controller.clone()));
-                        }
+                        let options = controller_options(lang, &names, &self.edit.controller);
                         self.focus.choice(ui, "", &mut self.edit.controller, &options, true);
                         let native = self.edit.controller == crate::dualsense::NAME;
                         let connected = native && self.native_last.is_some();
@@ -1676,11 +1743,16 @@ impl Launcher {
                             &travel,
                             true,
                         );
-                        let menus = [
+                        let mut menus = vec![
                             ("start_select".to_string(), "Start + Select".to_string()),
                             ("l3_r3".to_string(), "L3 + R3".to_string()),
-                            ("off".to_string(), lang.t("Off", "Desligado").to_string()),
                         ];
+                        if native {
+                            menus.push(("touchpad".into(), lang.t("DualSense Touchpad Click", "Clique no touchpad DualSense").into()));
+                        } else if self.edit.menu_button == "touchpad" {
+                            self.edit.menu_button = "start_select".into();
+                        }
+                        menus.push(("off".into(), lang.t("Off", "Desligado").into()));
                         self.focus.choice(
                             ui,
                             lang.t("Pause menu", "Menu de pausa"),
@@ -1767,285 +1839,6 @@ impl Launcher {
     }
 }
 
-impl Launcher {
-    /// The installed mods, in their order, for the Mods screen.
-    fn load_mods(&mut self) {
-        self.mods = crate::mods::installed()
-            .into_iter()
-            .enumerate()
-            .map(|(k, m)| {
-                let mut about = Vec::new();
-                if let Some(a) = &m.author {
-                    about.push(a.clone());
-                }
-                if let Some(d) = &m.description {
-                    about.push(d.clone());
-                }
-                ModRow {
-                    name: match &m.version {
-                        Some(v) => format!("{} {v}", m.name),
-                        None => m.name.clone(),
-                    },
-                    about: about.join(" — "),
-                    enabled: m.enabled,
-                    was_enabled: m.enabled,
-                    was_at: k,
-                    dir: m.dir,
-                }
-            })
-            .collect();
-    }
-
-    /// Writes each mod's mod.toml where something changed: on or off, and,
-    /// when the order changed, every mod's priority (the first in the list
-    /// highest). The file's other contents are kept.
-    fn save_mods(&mut self) -> Result<(), String> {
-        let count = self.mods.len() as i64;
-        let reordered = self.mods.iter().enumerate().any(|(k, m)| m.was_at != k);
-        for (k, m) in self.mods.iter().enumerate() {
-            let priority = count - 1 - k as i64;
-            if m.enabled == m.was_enabled && !reordered {
-                continue;
-            }
-            let path = m.dir.join("mod.toml");
-            let mut doc = std::fs::read_to_string(&path)
-                .ok()
-                .and_then(|t| t.parse::<toml_edit::DocumentMut>().ok())
-                .unwrap_or_default();
-            doc["enabled"] = toml_edit::value(m.enabled);
-            if reordered {
-                doc["priority"] = toml_edit::value(priority);
-            }
-            std::fs::write(&path, doc.to_string()).map_err(|e| format!("{}: {e}", path.display()))?;
-        }
-        Ok(())
-    }
-
-    /// Asks for a mod's .zip and installs it on a thread of its own.
-    fn install_mod(&mut self, ctx: &egui::Context) {
-        let lang = self.lang();
-        let Some(zip) = rfd::FileDialog::new().add_filter(lang.t("Mod (.zip)", "Mod (.zip)"), &["zip"]).pick_file()
-        else {
-            return;
-        };
-        let job = Arc::new(std::sync::Mutex::new(None));
-        let (done, ctx) = (job.clone(), ctx.clone());
-        std::thread::spawn(move || {
-            *done.lock().unwrap() = Some(crate::mods::install::install_zip(&zip));
-            ctx.request_repaint();
-        });
-        self.install_job = Some(job);
-        self.install_status = None;
-    }
-
-    /// An install finished: the list again, with what it came to.
-    fn install_finished(&mut self) {
-        let Some(job) = &self.install_job else { return };
-        let Some(result) = job.lock().unwrap().take() else { return };
-        self.install_job = None;
-        let lang = self.lang();
-        self.install_status = Some(result.map(|dir| {
-            let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            format!("{} {folder}", lang.t("Installed:", "Instalado:"))
-        }));
-        self.reload_mods();
-    }
-
-    /// The list again, after an install or an import; unsaved changes to it
-    /// stay.
-    fn reload_mods(&mut self) {
-        let before: Vec<(PathBuf, bool)> = self.mods.iter().map(|m| (m.dir.clone(), m.enabled)).collect();
-        self.load_mods();
-        for m in &mut self.mods {
-            if let Some((_, on)) = before.iter().find(|(dir, _)| *dir == m.dir) {
-                m.enabled = *on;
-            }
-        }
-    }
-
-    /// The language importer next to pe2, if it is there.
-    fn importer() -> Option<PathBuf> {
-        let me = std::env::current_exe().ok()?;
-        Some(me.parent()?.join(IMPORTER)).filter(|p| p.is_file())
-    }
-
-    /// Starts the language importer, for this PE2PC; the list is read again
-    /// once it is closed.
-    fn start_importer(&mut self, ctx: &egui::Context, importer: PathBuf) {
-        use std::process::Stdio;
-        // Not the standard handles: a launcher without a console has none
-        // that are valid to pass on, and the importer is a window anyway.
-        let mut command = std::process::Command::new(importer);
-        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        if let Ok(me) = std::env::current_exe() {
-            command.arg("--pe2").arg(me);
-        }
-        match command.spawn() {
-            Ok(mut child) => {
-                let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
-                let (closed, ctx) = (done.clone(), ctx.clone());
-                std::thread::spawn(move || {
-                    let _ = child.wait();
-                    closed.store(true, std::sync::atomic::Ordering::Relaxed);
-                    ctx.request_repaint();
-                });
-                self.importing = Some(done);
-            }
-            Err(e) => *self.launch_error.lock().unwrap() = Some(e.to_string()),
-        }
-    }
-
-    /// The importer was closed: the mods it made in the list.
-    fn import_finished(&mut self) {
-        if self.importing.as_ref().is_some_and(|d| d.load(std::sync::atomic::Ordering::Relaxed)) {
-            self.importing = None;
-            self.reload_mods();
-        }
-    }
-
-    fn mods_screen(&mut self, ui: &mut egui::Ui) {
-        let lang = self.lang();
-        self.install_finished();
-        self.import_finished();
-        ui.heading(lang.t("Mods", "Mods"));
-        ui.add_space(10.0);
-        card(ui, lang.t("Mods folder", "Pasta de mods"), |ui| {
-            ui.horizontal(|ui| {
-                // A row as tall as its button, the checkbox centred on it.
-                ui.spacing_mut().interact_size.y = 30.0;
-                self.focus.checkbox(ui, &mut self.edit.mods_enabled, lang.t("Use mods", "Usar mods"), true);
-                ui.add_space(24.0);
-                if self.focus.button(ui, lang.t("Open the mods folder", "Abrir a pasta de mods"), true) {
-                    let dir = crate::mods::mods_dir();
-                    let _ = std::fs::create_dir_all(&dir);
-                    let (error, ctx) = (self.launch_error.clone(), ui.ctx().clone());
-                    crate::paths::open_dir(dir, move |e| {
-                        *error.lock().unwrap() = Some(e);
-                        ctx.request_repaint();
-                    });
-                }
-                let idle = self.install_job.is_none();
-                if self.focus.button(ui, lang.t("Install a mod (.zip)...", "Instalar um mod (.zip)..."), idle) {
-                    self.install_mod(ui.ctx());
-                }
-            });
-            ui.label(egui::RichText::new(shown_path(&crate::mods::mods_dir())).weak());
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().interact_size.y = 30.0;
-                if self.focus.button(ui, lang.t("Find mods on GameBanana", "Encontrar mods no GameBanana"), true) {
-                    let (error, ctx) = (self.launch_error.clone(), ui.ctx().clone());
-                    crate::paths::open_url(MODS_PAGE, move |e| {
-                        *error.lock().unwrap() = Some(e);
-                        ctx.request_repaint();
-                    });
-                }
-                ui.label(
-                    egui::RichText::new(lang.t(
-                        "Download a mod's .zip there, then install it with the button above.",
-                        "Baixe lá o .zip de um mod e instale com o botão acima.",
-                    ))
-                    .weak(),
-                );
-            });
-            if let Some(importer) = Launcher::importer() {
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().interact_size.y = 30.0;
-                    let label = lang.t("Import a language from your discs...", "Importar um idioma dos seus discos...");
-                    if self.focus.button(ui, label, self.importing.is_none()) {
-                        self.start_importer(ui.ctx(), importer);
-                    }
-                    ui.label(
-                        egui::RichText::new(lang.t(
-                            "Your own European or Japanese discs, made into a mod.",
-                            "Seus próprios discos europeus ou japoneses, transformados em mod.",
-                        ))
-                        .weak(),
-                    );
-                });
-            }
-            if self.install_job.is_some() {
-                ui.label(lang.t("Installing...", "Instalando..."));
-            }
-            match &self.install_status {
-                Some(Ok(done)) => {
-                    ui.colored_label(accent(ui), done);
-                }
-                Some(Err(e)) => {
-                    ui.colored_label(ui.visuals().error_fg_color, e);
-                }
-                None => {}
-            }
-        });
-        ui.add_space(12.0);
-        let mut swap = None;
-        egui::ScrollArea::vertical().max_height(ui.available_height() - 64.0).show(ui, |ui| {
-            card(ui, lang.t("Installed", "Instalados"), |ui| {
-                if self.mods.is_empty() {
-                    ui.label(lang.t(
-                        "No mods installed. A mod is a folder in the mods folder above, or a .zip installed with the button above (see docs/MODDING.md).",
-                        "Nenhum mod instalado. Um mod é uma pasta dentro da pasta de mods acima, ou um .zip instalado com o botão acima (veja docs/MODDING.md).",
-                    ));
-                }
-                let count = self.mods.len();
-                for k in 0..count {
-                    if k > 0 {
-                        ui.separator();
-                    }
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().interact_size.y = 30.0;
-                        let m = &mut self.mods[k];
-                        self.focus.checkbox(ui, &mut m.enabled, &m.name, self.edit.mods_enabled);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            // Right to left: the lower arrow first.
-                            if self.focus.button(ui, "▼", k + 1 < count) {
-                                swap = Some(k);
-                            }
-                            if self.focus.button(ui, "▲", k > 0) {
-                                swap = Some(k - 1);
-                            }
-                        });
-                    });
-                    if !self.mods[k].about.is_empty() {
-                        ui.label(egui::RichText::new(&self.mods[k].about).weak());
-                    }
-                }
-                ui.add_space(4.0);
-                ui.label(
-                    egui::RichText::new(lang.t(
-                        "Higher in the list wins where two mods change the same thing. Changes apply when the game starts.",
-                        "Mais acima na lista vence quando dois mods mudam a mesma coisa. As mudanças valem quando o jogo começa.",
-                    ))
-                    .weak(),
-                );
-            });
-        });
-        if let Some(k) = swap {
-            self.mods.swap(k, k + 1);
-        }
-        to_bottom(ui);
-        ui.horizontal(|ui| {
-            if self.focus.button(ui, lang.t("Save", "Salvar"), true) {
-                match self.save_mods() {
-                    Ok(()) => {
-                        self.save();
-                        if self.message.is_none() {
-                            self.go(Screen::Main);
-                        }
-                    }
-                    Err(e) => self.message = Some(e),
-                }
-            }
-            if self.focus.button(ui, lang.t("Cancel", "Cancelar"), true) {
-                self.edit = self.saved.clone();
-                self.message = None;
-                self.go(Screen::Main);
-            }
-        });
-    }
-}
-
 impl eframe::App for Launcher {
     /// Reads the controllers before each frame: their moves, and the button
     /// pressed (for the Controls screen to catch); and, on the other
@@ -2127,6 +1920,7 @@ impl eframe::App for Launcher {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let window = window_handle(frame);
+        self.poll_pack_update();
         // The CJK font, once Simplified Chinese is chosen or saved.
         if self.cjk.is_none() && (self.edit.language == Lang::Zh || self.saved.language == Lang::Zh) {
             let (_, found) = add_fonts(ui.ctx(), true);
@@ -2157,7 +1951,10 @@ impl eframe::App for Launcher {
             self.message = Some(e);
         }
         // B (Circle): back to the main screen without saving.
-        if self.screen != Screen::Main && self.capture.is_none() && self.nav.contains(&Nav::Back) {
+        if self.install_job.is_some() && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+        if self.screen != Screen::Main && self.capture.is_none() && self.install_job.is_none() && self.nav.contains(&Nav::Back) {
             self.edit = self.saved.clone();
             self.recheck();
             self.message = None;
@@ -2172,29 +1969,36 @@ impl eframe::App for Launcher {
             self.main_screen(ui, window);
         } else {
             let light = self.theme.light();
-            ui.painter().rect_filled(full, 0.0, egui::Color32::from_black_alpha(if light { 45 } else { 130 }));
-            let panel = full.shrink2(egui::vec2(70.0, 28.0));
+            // Keep the cover portrait clear beside the first-run controls.
+            let compact = matches!(self.screen, Screen::Setup(_) | Screen::PackUpdate) && full.width() >= 910.;
+            let mut panel = full.shrink2(egui::vec2(70.0, 28.0));
+            if compact {
+                panel.set_left(full.right() - 595.);
+                panel.set_right(full.right() - 38.);
+            } else {
+                ui.painter().rect_filled(full, 0.0, egui::Color32::from_black_alpha(32));
+            }
             ui.scope_builder(egui::UiBuilder::new().max_rect(panel), |ui| {
                 egui::Frame::new()
                     .fill(if light {
-                        egui::Color32::from_rgba_unmultiplied(248, 250, 249, 244)
+                        egui::Color32::from_rgba_unmultiplied(248, 250, 249, 224)
                     } else {
-                        egui::Color32::from_rgba_unmultiplied(8, 12, 14, 228)
+                        egui::Color32::from_rgba_unmultiplied(6, 13, 17, if compact { 190 } else { 204 })
                     })
                     .stroke(egui::Stroke::new(1.0, TEAL_DARK))
                     .corner_radius(8.0)
                     .inner_margin(22.0)
                     .show(ui, |ui| {
                         ui.set_min_size(panel.size() - egui::vec2(44.0, 44.0));
+                        if let Some(m) = &self.message {
+                            ui.colored_label(ui.visuals().error_fg_color, m.as_str());
+                        }
                         match self.screen {
                             Screen::Main => {}
                             Screen::Setup(step) => self.setup_screen(ui, step),
+                            Screen::PackUpdate => self.update_screen(ui),
                             Screen::Settings => self.settings_screen(ui),
                             Screen::Controls => self.controls_screen(ui),
-                            Screen::Mods => self.mods_screen(ui),
-                        }
-                        if let Some(m) = &self.message {
-                            ui.colored_label(ui.visuals().error_fg_color, m.as_str());
                         }
                     });
             });
@@ -2215,14 +2019,11 @@ impl Launcher {
             let tab = std::env::var("PE2_LAUNCHER_TAB").ok().and_then(|t| t.parse::<usize>().ok()).unwrap_or(0);
             self.settings_tab = tab.min(3);
             self.pad_tab = tab == 1;
+            self.setup_tab = usize::from(std::env::var_os("PE2_LAUNCHER_ENHANCEMENTS").is_some());
             self.screen = match std::env::var("PE2_LAUNCHER_SCREEN").as_deref() {
                 Ok("settings") => Screen::Settings,
                 Ok("controls") => Screen::Controls,
-                Ok("setup") => Screen::Setup(0),
-                Ok("mods") => {
-                    self.load_mods();
-                    Screen::Mods
-                }
+                Ok("setup") => Screen::Setup(tab.min(4) as u8),
                 _ => self.screen,
             };
         }
@@ -2419,7 +2220,7 @@ pub fn run() -> ExitCode {
         set_style(&cc.egui_ctx, theme);
         Ok(Box::new(Launcher::new(theme, Art::load(&cc.egui_ctx, theme), icons)) as Box<dyn eframe::App>)
     });
-    match eframe::run_native("Parasite Eve II", options, creator) {
+    match eframe::run_native(crate::TITLE, options, creator) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("pe2: launcher: {e}");
@@ -2436,7 +2237,7 @@ mod tests {
     /// launcher shows.
     #[test]
     fn translations_are_the_launchers_texts() {
-        let source = include_str!("launcher.rs");
+        let source = concat!(include_str!("launcher.rs"), include_str!("launcher/pack.rs"));
         let all = translations();
         let fr = &all[Lang::Fr.index()];
         assert!(!fr.is_empty());
@@ -2460,6 +2261,111 @@ mod tests {
     /// Settings written into the example file read back the same, through
     /// the game's own settings parser, and the comments stay.
     #[test]
+    fn dualsense_replaces_the_old_ps5_entry_even_when_disconnected() {
+        let native = crate::dualsense::NAME;
+        let old = "PS5 Controller";
+        let names = vec![old.to_string(), "Xbox 360 Controller".into(), native.into()];
+        for connected in [&names[..], &[]] {
+            let options = controller_options(Lang::En, connected, old);
+            assert_eq!(options.iter().filter(|(name, _)| name == native).count(), 1);
+            assert!(!options.iter().any(|(name, _)| name == old));
+            assert!(options[0].0.is_empty());
+        }
+        let options = controller_options(Lang::En, &names, "Other pad");
+        assert_eq!(options[1].0, "Xbox 360 Controller");
+        assert_eq!(options.last().unwrap().0, "Other pad");
+        let mut doc: toml_edit::DocumentMut = EXAMPLE.parse().unwrap();
+        doc["input"]["controller"] = toml_edit::value(old);
+        let settings = Settings::load(&doc);
+        assert_eq!(settings.controller, native);
+        settings.store(&mut doc);
+        assert_eq!(doc["input"]["controller"].as_str(), Some(native));
+    }
+
+    #[test]
+    fn first_run_enhancements_respect_saved_choices() {
+        let mut doc: toml_edit::DocumentMut = EXAMPLE.parse().unwrap();
+        let mut s = Settings::load(&doc);
+        assert!(s.scale > 1 && s.subpixel && s.interpolation && s.widescreen);
+        for (i, (key, _, _)) in GAMEPLAY.iter().enumerate() {
+            assert_eq!(s.gameplay[i], matches!(*key, "fast_camera_changes" | "fast_doors"), "{key}");
+        }
+        s.interpolation = false;
+        s.widescreen = false;
+        s.gameplay.fill(false);
+        s.store(&mut doc);
+        let saved = Settings::load(&doc);
+        assert!(!saved.interpolation && !saved.widescreen && !saved.gameplay.contains(&true));
+    }
+
+    #[test]
+    fn touchpad_shortcut_round_trip() {
+        let mut doc: toml_edit::DocumentMut = EXAMPLE.parse().unwrap();
+        let mut s = Settings::load(&doc);
+        s.controller = crate::dualsense::NAME.into();
+        s.menu_button = "touchpad".into();
+        s.store(&mut doc);
+        let saved = Settings::load(&doc);
+        assert_eq!(saved.menu_button, "touchpad");
+        assert_eq!(saved.controller, crate::dualsense::NAME);
+    }
+
+    #[test]
+    fn setup_cards_are_optional_independent_and_non_destructive() {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("pe2de-cards-{}-{nonce}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let mut s = Settings::load(&EXAMPLE.parse().unwrap());
+        s.prepare_cards(&root, false).unwrap();
+        assert!(!root.join("memcards").exists(), "preview must not create anything");
+
+        let first = root.join("memcards/pe2_card1.mcd");
+        let second = root.join("memcards/pe2_card2.mcd");
+        s.prepare_cards(&root, true).unwrap();
+        for path in [&first, &second] {
+            let data = std::fs::read(path).unwrap();
+            assert_eq!(data.len(), 128 * 1024);
+            assert_eq!(&data[..2], b"MC");
+            assert_eq!(data[128], 0xa0);
+            assert_eq!(&data[..128], &data[63 * 128..64 * 128]);
+        }
+        let mut used = std::fs::read(&first).unwrap();
+        used[8192] = 42;
+        std::fs::write(&first, &used).unwrap();
+        s.prepare_cards(&root, true).unwrap();
+        assert_eq!(std::fs::read(&first).unwrap(), used);
+
+        let import = root.join("my card.mcd");
+        std::fs::rename(&first, &import).unwrap();
+        std::fs::remove_file(&second).unwrap();
+        s.cards[0] = "my card.mcd".into();
+        s.prepare_cards(&root, true).unwrap();
+        assert!(!first.exists() && second.is_file());
+        std::fs::remove_file(&second).unwrap();
+        s.cards = [String::new(), import.to_string_lossy().into_owned()];
+        s.prepare_cards(&root, true).unwrap();
+        assert!(first.is_file() && !second.exists());
+        assert_eq!(std::fs::read(&import).unwrap(), used);
+
+        std::fs::remove_file(&first).unwrap();
+        s.cards[1] = "invalid.mcd".into();
+        let invalid = root.join("invalid.mcd");
+        assert!(s.prepare_cards(&root, true).is_err(), "missing import");
+        for data in [b"MC".to_vec(), vec![0; 128 * 1024]] {
+            std::fs::write(&invalid, &data).unwrap();
+            assert!(s.prepare_cards(&root, true).is_err());
+            assert_eq!(std::fs::read(&invalid).unwrap(), data);
+            assert!(!first.exists() && !second.exists());
+        }
+        s.cards[1].clear();
+        std::fs::rename(&invalid, &second).unwrap();
+        assert!(s.prepare_cards(&root, true).is_err(), "protect damaged defaults too");
+        assert!(!first.exists());
+        assert_eq!(std::fs::read(&second).unwrap(), vec![0; 128 * 1024]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn settings_round_trip_through_the_game_parser() {
         let mut doc: toml_edit::DocumentMut = EXAMPLE.parse().unwrap();
         let mut s = Settings::load(&doc);
@@ -2477,7 +2383,7 @@ mod tests {
         s.hide_cursor = false;
         s.graphics_api = "opengl".into();
         s.window_size = "1280x960".into();
-        s.card = "cards/one.mcd".into();
+        s.cards = ["cards/one.mcd".into(), "cards/two.mcd".into()];
         s.controller = "Xbox 360 Controller".into();
         s.vibration = false;
         s.menu_button = "l3_r3".into();
@@ -2489,7 +2395,7 @@ mod tests {
         s.pads[8] = "Mode".into(); // start
         s.store(&mut doc);
         let text = doc.to_string();
-        assert!(text.contains("# Settings for pe2."), "comments kept");
+        assert!(text.contains("# PE2DE saves settings/pe2.toml"), "comments kept");
         let config: crate::config::Config = toml::from_str(&text).expect("the game reads it");
         assert_eq!(config.general.language.as_deref(), Some("pt"));
         assert_eq!(config.general.confirm_exit, Some(false));
@@ -2506,6 +2412,8 @@ mod tests {
         assert_eq!(config.video.graphics_api.as_deref(), Some("opengl"));
         assert_eq!(config.video.window_size.as_deref(), Some("1280x960"));
         assert_eq!(config.memcard.slot1.as_deref(), Some(Path::new("cards/one.mcd")));
+        assert_eq!(config.memcard.slot2.as_deref(), Some(Path::new("cards/two.mcd")));
+        assert_eq!(Settings::load(&doc).cards, s.cards);
         assert_eq!(config.input.controller.as_deref(), Some("Xbox 360 Controller"));
         assert_eq!(config.input.vibration, Some(false));
         assert_eq!(config.input.menu_button.as_deref(), Some("l3_r3"));

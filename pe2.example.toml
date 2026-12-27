@@ -1,12 +1,7 @@
-# Settings for pe2. The launcher writes pe2.toml in PE2PC's data folder
-# (%APPDATA%\PE2PC on Windows, ~/Library/Application Support/PE2PC on
-# macOS, ~/.local/share/pe2pc elsewhere); copy this file there to edit it
-# by hand. For a portable setup, put an empty portable.txt next to pe2.exe:
-# everything then stays in pe2.exe's folder (as it does when a pe2.toml is
-# already there). PE2_HOME names another folder; started from RecompLauncher,
-# it is the RECOMPLAUNCHER_DATA folder. pe2.toml is not tracked by git.
+# PE2DE saves settings/pe2.toml under the launcher folder. PE2_HOME or
+# RECOMPLAUNCHER_DATA can specify another data folder.
 # Command-line arguments and PE2_* environment variables override it.
-# Relative paths are relative to the pe2.toml file. Write Windows paths in
+# Relative paths start in the data folder (above settings). Write Windows paths in
 # 'single quotes' (backslashes are fine there) or with forward slashes:
 # in "double quotes" a backslash starts an escape sequence.
 
@@ -65,14 +60,14 @@ scale = 4
 # borders around), rather than filling the window. Clearest at internal
 # resolutions small enough to fit at 2x or more.
 # integer_scaling = false
-# Widescreen 16:9 (experimental): in the field the scene is enlarged to fill
+# Widescreen 16:9: in the field the scene is enlarged to fill
 # 16:9, cut a little above and below (never stretched); the right stick or
 # Page Up / Page Down looks up and down. The interface (HUD, captions,
 # dialogs, the game's menu) stays in a 4:3 frame in the middle. The title,
 # menus, loading screens and movies stay 4:3. Backgrounds with words in
 # them (signs, a pre-rendered movie playing behind the scene) are cut like
 # the rest of the scene.
-# widescreen = false
+# widescreen = true
 # The graphics API: "auto" (Vulkan, else OpenGL), "vulkan" or "opengl".
 # If Vulkan crashed while starting (a driver or an overlay hooking into
 # it), "auto" uses OpenGL from then on (vulkan-crashed.txt in the data
@@ -96,7 +91,7 @@ scale = 4
 # launcher's Controls screen lists it.
 # controller = "auto"
 # vibration = true
-# The buttons held together for the pause menu: "start_select", "l3_r3"
+# Pause shortcut: "start_select", "l3_r3", "touchpad" (native DualSense click)
 # or "off" (Esc only).
 # menu_button = "start_select"
 # How far L2 and R2 go before they count as pressed, in percent of their
@@ -123,24 +118,19 @@ scale = 4
 # [input.gamepad]
 # cross = "South"
 
-[mods]
-# Mods are folders in the data folder's mods/ (see docs/MODDING.md); false
-# turns them all off.
-# enabled = true
-
 [memcard]
-# A raw 128 KB memory card image (DuckStation's .mcd files work), in
-# port 1: the game saves there only. Default: memcards/pe2_card1.mcd in the
-# data folder.
+# Existing raw 128 KB cards (including DuckStation .mcd files) are used
+# in place. The game saves and loads in Slot 1. Slot 2 is a spare.
+# Setup creates the defaults below for any slots left empty.
 # slot1 = "memcards/pe2_card1.mcd"
+# slot2 = "memcards/pe2_card2.mcd"
 
 [gameplay]
-# Quality-of-life changes to how the game plays, all off by default (also
-# in the pause menu's Options > Gameplay).
+# These options are also in the pause menu under Options > Gameplay.
 # Camera changes load their pictures as fast as the PC can, instead of at
 # the console's disc and decoder speed (about 0.17 s instead of 0.5 s).
-# fast_camera_changes = false
-# The game starts at the title, without the intro: the PE2PC screen, the
+# fast_camera_changes = true
+# The game starts at the title, without the intro: the startup splash, the
 # publisher's picture, Squaresoft's logo and the opening movie.
 # skip_intro = false
 # Dialogue that waits for a button shows its lines whole at once, as a
@@ -148,7 +138,7 @@ scale = 4
 # instant_text = false
 # Doors change rooms while their sound plays on, instead of after it,
 # and the room loads as fast as the PC can (as with fast camera changes).
-# fast_doors = false
+# fast_doors = true
 # Every item box shows the same contents: what all the boxes hold, up to
 # 120 items. Turned off again, each item stays in the box whose space it
 # took.

@@ -1,0 +1,388 @@
+//! No public ZIP URL or storage credentials. A short-lived proof covers this
+//! specific release and resume offset. Only the two US boot images are read.
+use super::catalog::CHUNK;
+use super::*;
+use hmac::{Hmac, Mac};
+use sha2::{Digest, Sha256};
+use std::{
+    io::Write,
+    os::windows::fs::OpenOptionsExt,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
+
+const SERVICE: Option<&str> = option_env!("PE2DE_PACK_ORIGIN");
+
+pub(super) fn origin() -> Option<&'static str> {
+    SERVICE.filter(|s| *s == "https://packs.pe2de.com")
+}
+pub fn available() -> bool {
+    origin().is_some()
+}
+pub(super) fn tls() {
+    #[allow(deprecated)] // ring supports the 32-bit Windows target.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
+fn disc_key(paths: &[String; 2]) -> Result<[u8; 32], String> {
+    let mut h = Sha256::new();
+    h.update(b"PE2DE US discs v1");
+    for (i, name) in paths.iter().enumerate() {
+        let path = crate::paths::user_dir().join(name.trim());
+        let mut image = crate::disc::open(&path).map_err(|_| format!("Check Disc {} in Setup.", i + 1))?;
+        let (exe, bytes) = crate::disc::iso9660::boot_executable(image.as_mut())
+            .map_err(|_| format!("Cannot read Disc {}.", i + 1))?;
+        if crate::disc::iso9660::pe2_disc(&exe) != Some(i) || bytes.is_empty() {
+            return Err(format!("Select US Disc {}.", i + 1));
+        }
+        h.update(Sha256::digest(bytes));
+    }
+    Ok(h.finalize().into())
+}
+fn proof(key: &[u8; 32], challenge: &str, sha: &str, offset: u64) -> String {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).unwrap();
+    mac.update(format!("PE2DE/1\n{challenge}\n{sha}\n{offset}").as_bytes());
+    format!("{:x}", mac.finalize().into_bytes())
+}
+
+fn partial(dst: &Path, release: &Release) -> PathBuf {
+    dst.with_extension(format!("{}.part", &release.sha[..16]))
+}
+fn saved_path(home: &Path, release: &Release) -> PathBuf {
+    let staged = partial(&release.path(home), release);
+    if !staged.exists() {
+        let old = home.join(staged.file_name().unwrap());
+        if old.is_file() {
+            return old;
+        }
+    }
+    staged
+}
+pub fn saved_bytes(target: Option<&Release>) -> u64 {
+    let release = target.cloned().unwrap_or_else(current);
+    saved_path(crate::paths::user_dir(), &release).metadata().map_or(0, |m| m.len().min(release.size))
+}
+
+fn valid_chunk(f: &mut File, start: u64, length: u64, digest: &str) -> Result<bool, String> {
+    f.seek(SeekFrom::Start(start)).map_err(invalid)?;
+    let mut h = Sha256::new();
+    let n = io::copy(&mut f.take(length), &mut h).map_err(invalid)?;
+    Ok(n == length && format!("{:x}", h.finalize()) == digest)
+}
+
+fn receive(
+    release: &Release,
+    agent: &ureq::Agent,
+    origin: &str,
+    key: &[u8; 32],
+    out: &mut File,
+    offset: u64,
+    stop: &AtomicBool,
+    report: &impl Fn(u64, u64),
+) -> Result<(), String> {
+    let (size, sha) = (release.size, release.sha.as_str());
+    if stop.load(Ordering::Relaxed) {
+        return Err("Download paused.".into());
+    }
+    out.seek(SeekFrom::Start(offset)).map_err(invalid)?;
+    let end = size.min((offset / CHUNK + 1) * CHUNK);
+    let retry = "Download interrupted. Try again to resume.";
+    let mut c = agent.get(format!("{origin}/challenge")).call().map_err(|_| "Pack service unavailable.")?;
+    if c.status() != 200 {
+        return Err("Pack service unavailable.".into());
+    }
+    let ticket = c.body_mut().with_config().limit(256).read_to_string().map_err(invalid)?;
+    if ticket.len() != 32 + 1 + 13 + 1 + 64 || !ticket.bytes().all(|b| b.is_ascii_hexdigit() || b == b'.') {
+        return Err("Invalid challenge.".into());
+    }
+    let mut r = agent
+        .post(format!("{origin}/pack"))
+        .header("X-Challenge", &ticket)
+        .header("X-Release", sha)
+        .header("X-Offset", offset.to_string())
+        .header("X-Proof", proof(key, &ticket, sha, offset))
+        .send_empty()
+        .map_err(|e| match e {
+            ureq::Error::StatusCode(403) => "Could not verify both original US discs.",
+            ureq::Error::StatusCode(409) => "Pack version changed. Reopen the launcher and try again.",
+            _ => retry,
+        })?;
+    if r.status() != 206
+        || r.headers().get("Content-Range").and_then(|h| h.to_str().ok())
+            != Some(&format!("bytes {offset}-{}/{size}", end - 1))
+    {
+        return Err("The server returned an unexpected pack range.".into());
+    }
+    let mut body = r.body_mut().with_config().limit(end - offset).reader();
+    let mut buf = vec![0; 256 * 1024];
+    let mut done = offset;
+    while done < end {
+        if stop.load(Ordering::Relaxed) {
+            return Err("Download paused. Choose Resume to continue.".into());
+        }
+        let n = body.read(&mut buf).map_err(|_| retry)?;
+        if n == 0 {
+            return Err(retry.into());
+        }
+        out.write_all(&buf[..n]).map_err(invalid)?;
+        done += n as u64;
+        report(done, size);
+    }
+    out.sync_all().map_err(invalid)
+}
+
+pub fn download(
+    offer: Option<Release>,
+    paths: [String; 2],
+    stop: &AtomicBool,
+    report: impl Fn(u64, u64),
+    checking: impl Fn(u64, u64),
+) -> Result<String, String> {
+    let origin = origin().ok_or("Downloads are not yet available.")?;
+    let key = disc_key(&paths)?;
+    let home = crate::paths::user_dir();
+    let active = current();
+    let target =
+        offer.or_else(|| catalog::latest(origin)).filter(|r| r.newer_than(&active)).unwrap_or_else(|| active.clone());
+    ensure_storage(home)?;
+    let dst = target.path(home);
+    if dst.is_file() && verify_file(&dst, &target, &checking).is_ok() {
+        target.activate(home)?;
+        return Ok(format!("Definitive Pack {} is up to date.", target.version()));
+    }
+    tls();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .max_redirects(0)
+        .timeout_connect(Some(Duration::from_secs(20)))
+        .timeout_recv_response(Some(Duration::from_secs(60)))
+        .timeout_recv_body(Some(Duration::from_secs(300)))
+        .build()
+        .into();
+    transfer(&target, &agent, origin, &key, home, stop, &report, &checking)?;
+    target.activate(home)?;
+    Ok(format!("Definitive Pack {} installed and verified.", target.version()))
+}
+
+fn transfer(
+    release: &Release,
+    agent: &ureq::Agent,
+    origin: &str,
+    key: &[u8; 32],
+    home: &Path,
+    stop: &AtomicBool,
+    report: &impl Fn(u64, u64),
+    checking: &impl Fn(u64, u64),
+) -> Result<String, String> {
+    let size = release.size;
+    let dst = release.path(home);
+    let tmp = partial(&dst, release);
+    let saved = saved_path(home, release);
+    if saved != tmp && open_asset(&saved)?.is_some() {
+        std::fs::rename(&saved, &tmp).map_err(invalid)?;
+    }
+    let previous = Release::current(home).installed_path(home);
+    let previous = open_asset(&previous)?.map(|(f, _)| f);
+    let mut f = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .read(true)
+        .share_mode(1)
+        .custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(&tmp)
+        .map_err(invalid)?;
+    use std::os::windows::fs::MetadataExt;
+    let metadata = f.metadata().map_err(invalid)?;
+    if metadata.file_attributes() & 0x400 != 0 || !metadata.is_file() {
+        return Err("Unsafe staging path.".into());
+    }
+    // Check the actual opened handle for hard links before the first write.
+    crate::hd_pack::regular_handle(&f, &tmp)?;
+    if metadata.len() > size {
+        f.set_len(0).map_err(invalid)?
+    }
+    let mut previous = previous;
+    let mut buf = vec![0u8; 256 * 1024];
+    if release.chunks.len() as u64 != size.div_ceil(CHUNK) {
+        return Err(invalid("chunk count"));
+    }
+    for (i, hash) in release.chunks.iter().enumerate() {
+        if stop.load(Ordering::Relaxed) {
+            return Err("Download paused. Choose Resume to continue.".into());
+        }
+        let start = i as u64 * CHUNK;
+        let end = (start + CHUNK).min(size);
+        let len = f.metadata().map_err(invalid)?.len();
+        if len >= end && valid_chunk(&mut f, start, end - start, hash)? {
+            report(end, size);
+            continue;
+        }
+        // Repair healthy ranges from an existing install without downloading them again.
+        if let Some(old) = previous.as_mut()
+            && valid_chunk(old, start, end - start, hash)?
+        {
+            old.seek(SeekFrom::Start(start)).map_err(invalid)?;
+            f.seek(SeekFrom::Start(start)).map_err(invalid)?;
+            let mut left = end - start;
+            while left > 0 {
+                let n = left.min(buf.len() as u64) as usize;
+                old.read_exact(&mut buf[..n]).map_err(invalid)?;
+                f.write_all(&buf[..n]).map_err(invalid)?;
+                left -= n as u64;
+            }
+            report(end, size);
+            continue;
+        }
+        // A partial tail can be resumed at the exact byte. A damaged complete
+        // range needs only that range fetched again, even after a restart.
+        let mut offset = if len >= end { start } else { len.max(start) };
+        for attempt in 0..3 {
+            match receive(release, agent, origin, key, &mut f, offset, stop, report) {
+                Ok(()) if valid_chunk(&mut f, start, end - start, hash)? => break,
+                Ok(()) if attempt < 2 => offset = start,
+                Ok(()) => return Err("Download damaged. Resume to retry this chunk.".into()),
+                Err(e)
+                    if attempt < 2
+                        && !stop.load(Ordering::Relaxed)
+                        && (e.starts_with("Download interrupted") || e.starts_with("Pack service")) =>
+                {
+                    offset = f.stream_position().map_err(invalid)?.clamp(start, end);
+                    if offset == end {
+                        offset = start
+                    }
+                    std::thread::sleep(Duration::from_secs(1 << attempt));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    f.sync_all().map_err(invalid)?;
+    drop(f);
+    drop(previous);
+    verify_file(&tmp, release, checking)?;
+    if stop.load(Ordering::Relaxed) {
+        return Err("Installation paused.".into());
+    }
+    if open_asset(&dst)?.is_some() {
+        if verify_file(&dst, release, |_, _| {}).is_ok() {
+            return Ok("The Definitive Pack is up to date.".into());
+        }
+    }
+    std::fs::rename(&tmp, &dst).map_err(invalid)?;
+    Ok("Definitive Pack installed and verified.".into())
+}
+
+#[cfg(test)]
+#[test]
+fn old_partial_resumes_in_the_new_directory_without_contacting_the_server() {
+    let dir = std::env::temp_dir().join(format!("pe2de-resume-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let release = Release::baseline();
+    let dst = release.path(&dir);
+    let part = partial(&dst, &release);
+    let old = dir.join(part.file_name().unwrap());
+    std::fs::write(&old, b"partial").unwrap();
+    assert_eq!(saved_path(&dir, &release), old);
+    assert!(!dir.join(PACK_DIR).exists());
+    ensure_storage(&dir).unwrap();
+    let idle = |_, _| {};
+    let agent: ureq::Agent = ureq::Agent::config_builder().proxy(None).build().into();
+    let paused = AtomicBool::new(true);
+    let result = transfer(&release, &agent, "", &[0; 32], &dir, &paused, &idle, &idle);
+    assert!(result.unwrap_err().contains("paused"));
+    assert_eq!(saved_path(&dir, &release), part);
+    assert_eq!(std::fs::read(&part).unwrap(), b"partial");
+    assert!(!old.exists() && !dst.exists());
+    std::fs::remove_file(part).unwrap();
+    std::fs::remove_dir(dir.join(PACK_DIR)).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "real US disc pair and an isolated local Worker fixture required"]
+fn local_delivery() {
+    use std::{
+        io::BufRead,
+        process::{Command, Stdio},
+    };
+    let baseline = Release::baseline();
+    let config = std::fs::read_to_string(std::env::var_os("PE2_TEST_CONFIG").unwrap()).unwrap();
+    let doc = config.parse::<toml_edit::DocumentMut>().unwrap();
+    let paths = ["disc1", "disc2"].map(|k| doc["discs"][k].as_str().unwrap().to_string());
+    assert!(disc_key(&[paths[1].clone(), paths[0].clone()]).is_err());
+    assert!(disc_key(&[paths[0].clone(), String::new()]).is_err());
+    let key = disc_key(&paths).unwrap();
+    let mut mock = Command::new("node")
+        .arg(std::env::var_os("PE2_WORKER_FIXTURE").unwrap())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(mock.stdin.as_mut().unwrap(), "{:x}", sha2::digest::Output::<Sha256>::from(key)).unwrap();
+    let mut port = String::new();
+    io::BufReader::new(mock.stdout.take().unwrap()).read_line(&mut port).unwrap();
+    let origin = format!("http://127.0.0.1:{}", port.trim().parse::<u16>().unwrap());
+    assert_eq!(catalog::latest(&origin).unwrap().sha, baseline.sha);
+    let agent: ureq::Agent = ureq::Agent::config_builder().proxy(None).build().into();
+    let dest = archive_path().with_extension(format!("fixture-{}", std::process::id()));
+    let mut out = File::options().create_new(true).write(true).read(true).open(&dest).unwrap();
+    let stop = AtomicBool::new(false);
+    let no_progress = |_, _| {};
+    assert!(
+        receive(&baseline, &agent, &origin, &[0; 32], &mut out, 0, &stop, &no_progress)
+            .unwrap_err()
+            .contains("verify both")
+    );
+    assert_eq!(out.metadata().unwrap().len(), 0);
+    let pause = |n, _| {
+        if n > 1048576 {
+            stop.store(true, Ordering::Relaxed)
+        }
+    };
+    assert!(receive(&baseline, &agent, &origin, &key, &mut out, 0, &stop, &pause).unwrap_err().contains("paused"));
+    let offset = out.metadata().unwrap().len();
+    assert!(offset > 0 && offset < 32 * 1024 * 1024);
+    drop(out);
+    let mut out = File::options().read(true).write(true).open(&dest).unwrap();
+    stop.store(false, Ordering::Relaxed);
+    receive(&baseline, &agent, &origin, &key, &mut out, offset, &stop, &no_progress).unwrap();
+    assert_eq!(out.metadata().unwrap().len(), CHUNK);
+    let mut original = File::open(archive_path()).unwrap();
+    out.rewind().unwrap();
+    let mut a = vec![0; 1024 * 1024];
+    let mut b = vec![0; 1024 * 1024];
+    loop {
+        let n = out.read(&mut a).unwrap();
+        if n == 0 {
+            break;
+        }
+        original.read_exact(&mut b[..n]).unwrap();
+        assert!(a[..n] == b[..n]);
+    }
+    drop(out);
+    std::fs::remove_file(dest).unwrap();
+    if std::env::var_os("PE2_TEST_FULL_TRANSFER").is_some() {
+        let dir = std::env::temp_dir().join(format!("pe2-full-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        ensure_storage(&dir).unwrap();
+        let target = baseline.path(&dir);
+        std::fs::write(&target, b"previous").unwrap();
+        let result = transfer(&baseline, &agent, &origin, &key, &dir, &stop, &pause, &no_progress);
+        assert!(result.unwrap_err().contains("paused"));
+        assert_eq!(std::fs::read(&target).unwrap(), b"previous");
+        let part = partial(&target, &baseline);
+        assert!(part.metadata().unwrap().len() > 0);
+        // Simulate a corrupt partial range after closing the launcher.
+        File::options().write(true).open(&part).unwrap().write_all(b"BAD").unwrap();
+        stop.store(false, Ordering::Relaxed);
+        transfer(&baseline, &agent, &origin, &key, &dir, &stop, &no_progress, &no_progress).unwrap();
+        assert_eq!(target.metadata().unwrap().len(), baseline.size);
+        assert!(!part.exists());
+        std::fs::remove_file(target).unwrap();
+        std::fs::remove_dir(dir.join(PACK_DIR)).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+    drop(mock.stdin.take());
+    mock.wait().unwrap();
+}

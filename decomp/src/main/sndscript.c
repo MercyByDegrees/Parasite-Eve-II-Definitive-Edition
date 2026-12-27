@@ -14,6 +14,12 @@
 #include "sound_types.h"
 #include "stage.h"
 
+#ifdef PC_PORT
+#include "main/areas.h"
+extern u32 pc_input_options(void);
+extern void pc_preserve_gate_tail(s32 voice);
+#endif
+
 typedef struct _SndVoice _SndVoice;
 
 struct _SndScript;
@@ -1789,6 +1795,15 @@ void sndScriptKeyOffType1AndArea(void)
                 voice = voiceHead;
                 if ((bankType == SOUND_SCRIPT_REQUEST_TYPE_1) || (bankType == SOUND_AREA_BANK_ALL)) {
                     do {
+#ifdef PC_PORT
+                        // Fast Doors can start uploading Main Street over the still
+                        // audible gas-station gate. Keep only this effect's tail.
+                        if (script->soundId == SOUND_AREA(GAME_STAGE_DRYFIELD, GAME_AREA_DRYFIELD_GAS_STATION, 1) &&
+                            gSndScriptStage == GAME_STAGE_DRYFIELD && gSndScriptArea == GAME_AREA_DRYFIELD_MAIN_STREET &&
+                            (pc_input_options() & 32)) {
+                            pc_preserve_gate_tail(voice->spuVoice);
+                        }
+#endif
                         // Retain the head-only ADSR update while keying off every node.
                         spuGetVoiceRef(script->voices->spuVoice, &voiceRef);
                         SOUND_SCRIPT_SET_TRANSITION_RELEASE(voiceRef);

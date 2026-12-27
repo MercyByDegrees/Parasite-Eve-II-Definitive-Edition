@@ -29,6 +29,9 @@ use super::vram::{DrawState, Shading, Vram};
 use crate::mods::indexed::Indexed;
 use crate::mods::sheets::{self, PIECE_ROWS};
 
+#[path = "effects.rs"]
+mod effects;
+
 /// A `Part`'s sheet with this bit is a hosted one (its id below it), not a
 /// catalog index.
 pub const HOSTED: u32 = 1 << 31;
@@ -209,6 +212,7 @@ pub(super) mod npc;
 pub struct Tracker {
     // None until sampled. A cached miss is invalidated like a hit.
     plan_hash: Option<u64>,
+    weapon_key: Option<(u64, u64)>,
     npc: npc::Cache,
     /// Per row, a bit per column: loaded by an image transfer.
     loaded: Vec<u16>,
@@ -226,6 +230,7 @@ impl Default for Tracker {
     fn default() -> Self {
         Tracker {
             plan_hash: None,
+            weapon_key: None,
             npc: npc::Cache::default(),
             loaded: vec![0; ROWS as usize],
             pieces: vec![None; (COLUMNS * PIECES) as usize],
@@ -247,6 +252,25 @@ fn column_bits(c0: i32, c1: i32) -> u16 {
 }
 
 impl Tracker {
+    pub(super) fn weapon_key(&mut self, vram: &Vram) -> (u64, u64) {
+        *self.weapon_key.get_or_insert_with(|| {
+            // Same height-prefixed FNV-1a as sheets::sheet_hash, without
+            // copying the 64 discontiguous rows into a temporary buffer.
+            let words = (0..64).flat_map(|y| &vram.pixels[y * 1024 + 448..y * 1024 + 512]);
+            let sheet = crate::mods::fnv1a(64u32.to_le_bytes().into_iter().chain(words.flat_map(|p| p.to_le_bytes())));
+            (sheet, pixels_hash(&vram.pixels[243 * 1024..243 * 1024 + 16]))
+        })
+    }
+
+    fn invalidate_weapon(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        if x < 0 || y < 0 || x + w > 1024 || y + h > 512
+            || (x < 512 && x + w > 448 && y < 64)
+            || (x < 16 && y <= 243 && y + h > 243)
+        {
+            self.weapon_key = None;
+        }
+    }
+
     pub(super) fn plan_hash(&mut self, vram: &Vram) -> u64 {
         *self.plan_hash.get_or_insert_with(|| {
             // Both halves of the 8-bit sheet, excluding its shared marker strip.
@@ -265,6 +289,7 @@ impl Tracker {
         if x < 0 || y < 0 || y + h > 512 || (x + w > 896 && y < 240 && y + h > 32) {
             self.plan_hash = None;
         }
+        self.invalidate_weapon(x, y, w, h);
         self.npc.invalidate(x,y,w,h);
         let bits = column_bits((x / 64).clamp(0, COLUMNS - 1), ((x + w - 1) / 64).clamp(0, COLUMNS - 1));
         for r in rows(y, h) {
@@ -280,6 +305,7 @@ impl Tracker {
     /// aligned) is recognized.
     pub fn upload(&mut self, x: i32, y: i32, w: i32, h: i32, pixels: &[u16]) {
         self.plan_hash = None;
+        self.invalidate_weapon(x, y, w, h);
         self.npc.invalidate(x,y,w,h);
         let rows_per = PIECE_ROWS as i32;
         // The columns it covers whole, whose rows it loads anew.

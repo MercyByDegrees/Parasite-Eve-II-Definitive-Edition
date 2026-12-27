@@ -6,8 +6,8 @@ use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 
 use crate::TITLE;
 
-/// The PE2PC application on Discord's developer portal (its name is the
-/// "Playing" line, its art assets the pictures).
+/// The registered Discord application used for IPC. Each activity supplies
+/// its own display name and artwork independently of the application icon.
 const APPLICATION_ID: &str = "1565134006784364666";
 
 /// How often the state is looked at, and Discord tried again when absent.
@@ -302,6 +302,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn activity_branding_in_menu_and_gameplay() {
+        for snapshot in [[0; 10], [1, 1, 0, 200, 110, 110, 30, 30, 0, 0]] {
+            let card = presence(false, snapshot);
+            // Inspect the same Serde fields the IPC client sends in SET_ACTIVITY.
+            let activity = toml::Value::try_from(card.activity(1000)).unwrap();
+            assert_eq!(activity["name"].as_str(), Some("Parasite Eve II: Definitive Edition"));
+            assert_eq!(
+                activity["assets"]["large_image"].as_str(),
+                Some("https://media.retroachievements.org/Images/112210.png")
+            );
+        }
+    }
+
+    #[test]
     fn title_and_invalid_stats() {
         let title = presence(false, [0; 10]);
         assert_eq!(title.details, "Main Menu");
@@ -316,7 +330,6 @@ mod tests {
         assert_eq!(c.state.as_deref(), Some("❤️ HP 110/110  💧 MP 30/30"));
         assert_eq!(c.hover, "EXP 0 • BP 200");
         assert_eq!(c.badge.unwrap().1, "Healthy");
-        let _ = c.activity(1000);
         assert_eq!(place(false, 1, 19), ("MIST HQ", Some("Parking Lot")));
         v[9] = 1;
         for (i, m) in ["Replay", "Bounty", "Scavenger", "Nightmare"].iter().enumerate() {

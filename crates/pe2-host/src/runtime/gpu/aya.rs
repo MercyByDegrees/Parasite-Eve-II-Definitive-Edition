@@ -9,6 +9,8 @@ use std::sync::{
 };
 #[path = "aya9/m4.rs"]
 pub(super) mod m4;
+#[path = "weapons.rs"]
+pub(super) mod weapons;
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
 static STATE: AtomicU32 = AtomicU32::new(0);
@@ -17,68 +19,9 @@ const START: u32 = 0x80e00000;
 const STRIDE: usize = 0x20000;
 const OFFSETS: [usize; 5] = [0, 0xd000, 0xd800, 0xe000, 0xe800];
 
-struct Outfit {
-    name: &'static str,
-    models: &'static [&'static [u8]],
-    packets: &'static [u8],
-    // 10200 and 10500 share their palette and both complete indexed pages.
-    textures: u8,
-}
-
-// Without local model data the game retains its original geometry.
-#[cfg(not(pe2_local_models))]
-const OUTFITS: &[Outfit] = &[];
-
-#[cfg(pe2_local_models)]
-const OUTFITS: &[Outfit] = &[
-    Outfit {
-        name: "leather 10300",
-        models: &[
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya9/body.bin")),
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya9/8011b128.bin")),
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya9/8011b568.bin")),
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya9/8011ba58.bin")),
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya9/8011be98.bin")),
-        ],
-        packets: include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya9/packets.bin")),
-        textures: 0,
-    },
-    Outfit {
-        name: "jacket 10200",
-        models: &[
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya11/10200/body.bin")),
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya11/10200/80115b90.bin")),
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya11/10200/80115fd0.bin")),
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya11/10200/801164c0.bin")),
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya11/10200/80116900.bin")),
-        ],
-        packets: include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya11/10200/packets.bin")),
-        textures: 2,
-    },
-    Outfit {
-        name: "tank 10400",
-        models: &[
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya11/10400/body.bin")),
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya11/10400/8011b4cc.bin")),
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya11/10400/8011b9bc.bin")),
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya11/10400/8011be10.bin")),
-        ],
-        packets: include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya11/10400/packets.bin")),
-        textures: 4,
-    },
-    Outfit {
-        name: "10500/10600",
-        models: &[
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya11/10500/body.bin")),
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya11/10500/80115b90.bin")),
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya11/10500/80115fd0.bin")),
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya11/10500/801164c0.bin")),
-            include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya11/10500/80116900.bin")),
-        ],
-        packets: include_bytes!(concat!(env!("PE2_MODEL_DIR"), "/aya11/10500/packets.bin")),
-        textures: 2,
-    },
-];
+#[path = "aya_pack.rs"]
+mod pack;
+use pack::outfits;
 
 pub fn enabled() -> bool {
     ENABLED.load(Relaxed)
@@ -101,7 +44,7 @@ pub extern "C" fn pc_aya_status(state: i32) {
     }
     match state {
         1..=20 => {
-            let Some(outfit) = OUTFITS.get((state as usize - 1) / 5) else { return };
+            let Some(outfit) = outfits().get((state as usize - 1) / 5) else { return };
             let slot = (state - 1) % 5;
             eprintln!("[aya] {} drawn, slot {slot} (0=body), precise culling", outfit.name);
         }
@@ -114,6 +57,7 @@ pub extern "C" fn pc_aya_status(state: i32) {
 pub(super) enum Material {
     Aya(u8),
     Npc(u16),
+    Weapon(u8),
     Rifle(u32),
     NativeDetail,
 }
@@ -131,8 +75,8 @@ const SHEETS: [&str; 6] = [
 fn cast_files() -> Option<&'static std::collections::HashSet<String>> {
     static FILES: OnceLock<Option<std::collections::HashSet<String>>> = OnceLock::new();
     FILES.get_or_init(|| {
-        std::fs::read_dir(crate::paths::user_dir().join("cast")).ok()?
-            .map(|entry| Some(entry.ok()?.file_name().to_string_lossy().to_ascii_lowercase()))
+        crate::mods::files_under(&crate::paths::user_dir().join("cast")).into_iter()
+            .map(|entry| Some(entry.file_name()?.to_string_lossy().to_ascii_lowercase()))
             .collect()
     }).as_ref()
 }
@@ -143,11 +87,12 @@ pub(super) fn warm_cast() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let _ = std::thread::Builder::new().name("cast-textures".into()).spawn(|| {
-            if cfg!(pe2_local_models) {
+            if !outfits().is_empty() {
                 for i in [2, 3, 0, 1, 4, 5] {
                     Material::Aya(i).picture();
                 }
             }
+            weapons::warm();
             let Some(files) = cast_files() else { return };
             for id in 0..super::textures::npc::COUNT as u16 {
                 if super::textures::npc::name(id).is_some_and(|n| creatures::binding(n, files).is_some()) {
@@ -163,11 +108,13 @@ impl Material {
         static AYA: [Cached; SHEETS.len()] = [const { OnceLock::new() }; SHEETS.len()];
         static NPC: [Cached; super::textures::npc::COUNT] = [const { OnceLock::new() }; super::textures::npc::COUNT];
         static GUN: Cached = OnceLock::new();
+        static WEAPONS: [Cached; weapons::COUNT] = [const { OnceLock::new() }; weapons::COUNT];
         let (cell, name, alpha) = match self {
             Self::Aya(i) => (AYA.get(i as usize)?, SHEETS[i as usize], false),
             Self::Npc(i) => (NPC.get(i as usize)?, super::textures::npc::name(i)?, false),
-            Self::Rifle(_) if !cfg!(pe2_local_models) => return None,
+            Self::Rifle(_) if m4::mask().is_none() => return None,
             Self::Rifle(_) => (&GUN, "m4a1.png", true),
+            Self::Weapon(id) => (WEAPONS.get(id as usize)?, weapons::path(id)?, true),
             Self::NativeDetail => return None,
         };
         cell.get_or_init(|| {
@@ -206,6 +153,7 @@ impl Material {
             Self::Aya(i) => (1 << 30) | (u32::from(i & 1) << 28) | (u32::from(i >= 2) << 26),
             Self::Npc(_) => (1 << 30) | (1 << 26) | (1 << 25),
             Self::Rifle(bit) => (1 << 29) | (bit << 20),
+            Self::Weapon(_) => 1 << 29,
             Self::NativeDetail => 1 << 27,
         }
     }
@@ -236,7 +184,7 @@ fn relocate(bytes: &mut [u8], base: u32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn pc_aya_source(outfit: u32, slot: u32) -> usize {
     let index = outfit as usize;
-    let Some(pack) = OUTFITS.get(index) else { return 0 };
+    let Some(pack) = outfits().get(index) else { return 0 };
     if !enabled() || slot as usize >= pack.models.len() {
         return 0;
     }
@@ -252,7 +200,7 @@ pub extern "C" fn pc_aya_source(outfit: u32, slot: u32) -> usize {
         }
         // Permanently separate packet arenas so buffered draws cannot pick
         // up another outfit's UV table during a costume or room transition.
-        let base = START as usize + OUTFITS.len() * STRIDE + index * 0x10000;
+        let base = START as usize + outfits().len() * STRIDE + index * 0x10000;
         let mut result = [0; 5];
         for (i, model) in pack.models.iter().enumerate() {
             let addr = base + OFFSETS[i];
@@ -269,7 +217,7 @@ pub extern "C" fn pc_aya_source(outfit: u32, slot: u32) -> usize {
 // The selected record holds corner count, sheet and quarter-texel UVs.
 pub(super) fn mapping(packet: u32, quad: bool) -> Option<(Material, [[f32; 2]; 4])> {
     let offset = packet.wrapping_sub(START) as usize;
-    let outfit = OUTFITS.get(offset / STRIDE)?;
+    let outfit = outfits().get(offset / STRIDE)?;
     let packets = outfit.packets;
     let offset = offset % STRIDE;
     if offset & 3 != 0 {
@@ -301,19 +249,15 @@ pub(super) fn mapping(packet: u32, quad: bool) -> Option<(Material, [[f32; 2]; 4
 // Track only the equipped weapon. No address is dereferenced by the host.
 #[unsafe(no_mangle)]
 pub extern "C" fn pc_aya_weapon(start: u32, bytes: u32, weapon: u32, source: u32) {
-    let kind = match (weapon, m4::variant_bit(source, bytes / 2)) {
-        (16 | 20 | 21, Some(0)) => 1,
-        (25..=29, Some(bit)) if bit == 1 << (weapon - 25) => 1 + bit,
-        _ => 0,
-    };
-    let tag = if bytes > 0 && bytes <= 0xffff && (1..=32).contains(&weapon) {
+    let kind = weapons::identify(weapon, source, bytes).map_or(0, |id| id + 1);
+    let tag = if start != 0 && bytes > 0 && bytes <= 0xffff && (1..=32).contains(&weapon) {
         start as u64 | ((bytes as u64) << 32) | ((kind as u64) << 48)
     } else {
         0
     };
     let prev = WEAPON.swap(tag, Relaxed);
     if prev != tag && tag != 0 {
-        eprintln!("[aya] equipped weapon {weapon}, model={source:#010x}, HD rifle={}", kind > 0);
+        eprintln!("[aya] equipped weapon {weapon}, model={source:#010x}, recognized={}", kind > 0);
     }
 }
 pub(super) fn weapon(packet: u32) -> Option<Material> {
@@ -323,17 +267,15 @@ pub(super) fn weapon(packet: u32) -> Option<Material> {
     }
     Some(match (tag >> 48) as u32 {
         0 => Material::NativeDetail,
-        n => Material::Rifle(n - 1),
+        n => Material::Weapon((n - 1) as u8),
     })
 }
 
 #[cfg(test)]
 mod tests {
-    #[cfg(pe2_local_models)]
     use super::super::{Vertex, polygon_triangles};
     use super::*;
     #[test]
-    #[cfg(pe2_local_models)]
     #[ignore = "requires the portable Aya test assets in PE2_HOME"]
     fn portable_materials_decode() {
         for mat in [
@@ -357,14 +299,15 @@ mod tests {
         let mut loaded = 0;
         for id in 0..super::super::textures::npc::COUNT as u16 {
             let name = super::super::textures::npc::name(id).unwrap();
-            if dir.join(name).is_file() {
+            if crate::pack_store::is_file(&dir.join(name)) {
                 assert_eq!(npc((id, true)), Material::Npc(id), "{name}");
                 assert_eq!(npc((id, false)), Material::NativeDetail);
                 loaded += 1;
             }
         }
         assert!(loaded >= 10);
-        for (i, outfit) in OUTFITS.iter().enumerate() {
+        assert_eq!(outfits().len(), 4);
+        for (i, outfit) in outfits().iter().enumerate() {
             for j in 0..5 {
                 let ptr = pc_aya_source(i as u32, j as u32);
                 if let Some(blob) = outfit.models.get(j) {
@@ -381,15 +324,18 @@ mod tests {
     #[cfg(not(pe2_local_models))]
     #[test]
     fn missing_model_pack_uses_native_geometry() {
+        assert!(outfits().is_empty());
+        assert!(m4::mask().is_none());
         assert_eq!(pc_aya_source(0, 0), 0);
         assert!(mapping(START, true).is_none());
         assert!(Material::Rifle(2).picture().is_none());
     }
-    #[cfg(pe2_local_models)]
+    #[cfg_attr(not(pe2_local_models), ignore = "requires models/aya.bin in PE2_HOME")]
     #[test]
     fn packets_cover_every_corner_in_both_buffers() {
+        assert_eq!(outfits().len(), 4);
         let vertices = [0, 1, 2, 3].map(|key| Vertex { key, ..Vertex::default() });
-        for (index, pack) in OUTFITS.iter().enumerate() {
+        for (index, pack) in outfits().iter().enumerate() {
             let mut total = 0;
             for (i, blob) in pack.models.iter().enumerate() {
                 assert!(OFFSETS[i] + blob.len() <= OFFSETS.get(i + 1).copied().unwrap_or(0x10000));
@@ -426,9 +372,13 @@ mod tests {
     #[test]
     fn weapon_only_in_own_buffer() {
         pc_aya_weapon(0x80100000, 6512, 26, 0x8011e9fc);
-        assert_eq!(weapon(0x80100000), Some(Material::Rifle(2)));
+        let bayonet = weapons::identify(26, 0x8011e9fc, 6512).unwrap();
+        assert_eq!(weapon(0x80100000), Some(Material::Weapon(bayonet)));
+        assert_eq!(weapon(0x80100000 + 3256), Some(Material::Weapon(bayonet)));
         assert!(weapon(0x80100000 + 6512).is_none());
         assert!(weapon(0x800fffff).is_none());
+        pc_aya_weapon(0x80100000, 6512, 25, 0x8011e9fc);
+        assert_eq!(weapon(0x80100000), Some(Material::NativeDetail));
         pc_aya_weapon(0, 0, 0, 0);
         assert!(weapon(0x80100000).is_none());
     }

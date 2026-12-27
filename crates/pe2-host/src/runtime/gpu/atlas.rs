@@ -219,15 +219,16 @@ impl Atlas {
         );
         // The colour and index arrays share slot allocation. Store the M4
         // attachment compatibility bits beside its colour tile, at native scale.
-        #[cfg(pe2_local_models)]
-        if key == super::aya::m4::TEXTURE_KEY && (w,h)==(1024,256) {
+        if key == super::aya::m4::TEXTURE_KEY && (w, h) == (1024, 256)
+            && let Some(mask) = super::aya::m4::mask()
+        {
             self.gfx.queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &self.indices, mip_level: 0,
                     origin: wgpu::Origin3d { x, y, z: layer },
                     aspect: wgpu::TextureAspect::All,
                 },
-                super::aya::m4::MASK,
+                mask,
                 wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256), rows_per_image: Some(64) },
                 wgpu::Extent3d { width: 256, height: 64, depth_or_array_layers: 1 },
             );

@@ -4,6 +4,7 @@
 //! ignored by git).
 
 use std::path::{Path, PathBuf};
+mod afterglow;
 
 fn main() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -31,6 +32,13 @@ fn main() {
     // must be 32-bit, large-address-aware and loaded at a fixed base that
     // keeps out of those ranges. The absolute-symbol object has no SafeSEH
     // table.
+    // Local release artwork is optional for source-only builds.
+    let art = root.join("local/launcher");
+    afterglow::build(&art);
+    println!("cargo::rustc-check-cfg=cfg(pe2_cover)");
+    if ["nocturne.png", "afterimage.png", "edition.png"].iter().all(|name| art.join(name).is_file()) {
+        println!("cargo::rustc-cfg=pe2_cover");
+    }
     icon(&root);
     commit(&root);
 
@@ -95,15 +103,14 @@ fn icon(root: &Path) {
     };
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let images: Vec<(u32, Vec<u8>)> =
-        ICON_SIZES.iter().map(|&s| (s, encode_png(&downscale(&rgba, size, s), s))).collect();
+        ICON_SIZES.iter().map(|&s| (s, encode_png(&downscale(&rgba, size, s), s, s))).collect();
     std::fs::write(out.join("pe2.res"), icon_resources(&images)).unwrap();
     std::fs::write(out.join("icon.rgba"), downscale(&rgba, size, WINDOW_ICON_SIZE)).unwrap();
     println!("cargo:rustc-link-arg-bins={}", out.join("pe2.res").display());
     println!("cargo:rustc-cfg=pe2_icon");
 }
 
-/// The picture as 8-bit RGBA, padded to a square with transparency.
-fn load_square_rgba(path: &Path) -> Result<(Vec<u8>, u32), String> {
+fn load_rgba(path: &Path) -> Result<(Vec<u8>, u32, u32), String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
@@ -121,14 +128,23 @@ fn load_square_rgba(path: &Path) -> Result<(Vec<u8>, u32), String> {
             _ => [p[0], p[1], p[2], p[3]],
         }
     };
+    Ok(((0..h).flat_map(|y| (0..w).flat_map(move |x| pixel(x, y))).collect(), w, h))
+}
+
+/// The picture as 8-bit RGBA, padded to a square with transparency.
+fn load_square_rgba(path: &Path) -> Result<(Vec<u8>, u32), String> {
+    let (rgba, w, h) = load_rgba(path)?;
+    if w == h {
+        return Ok((rgba, w));
+    }
     let size = w.max(h);
     let (ox, oy) = ((size - w) / 2, (size - h) / 2);
     let mut out = vec![0u8; (size * size * 4) as usize];
     for y in 0..h {
-        for x in 0..w {
-            let at = (((y + oy) * size + x + ox) * 4) as usize;
-            out[at..at + 4].copy_from_slice(&pixel(x, y));
-        }
+        let at = (((y + oy) * size + ox) * 4) as usize;
+        let width = w as usize * 4;
+        let start = y as usize * width;
+        out[at..at + width].copy_from_slice(&rgba[start..start + width]);
     }
     Ok((out, size))
 }
@@ -169,9 +185,9 @@ fn downscale(rgba: &[u8], from: u32, to: u32) -> Vec<u8> {
     out
 }
 
-fn encode_png(rgba: &[u8], size: u32) -> Vec<u8> {
+fn encode_png(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
     let mut data = Vec::new();
-    let mut enc = png::Encoder::new(&mut data, size, size);
+    let mut enc = png::Encoder::new(&mut data, width, height);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
     let mut writer = enc.write_header().unwrap();

@@ -17,6 +17,11 @@ cpal = "0.15"
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "accesskit"] }
 gilrs = "0.11"
 hound = "3.5"
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ring = "0.17.14"
+hmac = "0.12"
+sha2 = "0.10.9"
 image-webp = "0.2"
 iced-x86 = { version = "1", default-features = false, features = ["std", "decoder", "instr_info"] }
 lewton = "0.10"

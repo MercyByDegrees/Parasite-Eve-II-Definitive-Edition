@@ -812,10 +812,20 @@ static void pc_music_dispatch(int id, int fade)
     result = _midiStartSequence(id, fade);
     printf("[brahman-3] start scene=%06x id=%d resident=%d status=%d result=%d\n",
            scene, id, song->sequenceId, song->status, result);
-    if (result != -5 || (scene >> 16) != GAME_STAGE_MINE_SHELTER ||
-        (area != GAME_AREA_SHELTER_B1_POD_SERVICE_GANTRY && area != GAME_AREA_SHELTER_R48) ||
-        !(pc_input_options() & (4 | 32))) return;
-    if (song->sequenceId == id && song->status != MIDI_SONG_STOPPING) return;
+    if (result != -5) return;
+    // Main Street fades out 41 over 60 ticks. A fast gate crossing can
+    // request that same resident sequence before the fade reaches idle.
+    // Keep the new start, including its fade-in, without cutting the old fade.
+    if (scene == 0x020101 && id == 41 && song->sequenceId == id &&
+        (song->status == MIDI_SONG_FADING_OUT || song->status == MIDI_SONG_STOPPING)) {
+        if (!(pc_input_options() & (4 | 32))) return;
+        printf("[dryfield] gas station waiting for fade of 41\n");
+    } else {
+        if ((scene >> 16) != GAME_STAGE_MINE_SHELTER ||
+            (area != GAME_AREA_SHELTER_B1_POD_SERVICE_GANTRY && area != GAME_AREA_SHELTER_R48) ||
+            !(pc_input_options() & (4 | 32))) return;
+        if (song->sequenceId == id && song->status != MIDI_SONG_STOPPING) return;
+    }
     pc_pending_music.scene = scene;
     pc_pending_music.id = id;
     pc_pending_music.fade = fade;

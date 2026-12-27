@@ -18,6 +18,15 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use self::core::{SAMPLE_RATE, Spu};
 use super::{call_psx, irq};
 
+/// Called on the game thread before the outgoing gate effect is keyed off.
+#[unsafe(no_mangle)]
+pub extern "C" fn pc_preserve_gate_tail(voice: i32) {
+    if (16..24).contains(&voice) {
+        let bytes = with_spu(|s| s.keep_one_shot_tail(voice as usize));
+        eprintln!("[dryfield] gate departure voice={voice} tail_bytes={bytes}");
+    }
+}
+
 pub static SPU: Mutex<Option<Spu>> = Mutex::new(None);
 /// The game's SPU IRQ callback (SpuSetIRQCallback).
 pub static IRQ_CALLBACK: AtomicU32 = AtomicU32::new(0);

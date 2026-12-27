@@ -48,6 +48,8 @@ pub struct Voice {
     old: i32,
     older: i32,
     block_flags: u8,
+    // In-flight one-shot whose source bank is about to be replaced.
+    tail: Option<(usize, Box<[u8]>)>,
 }
 
 /// Effective volume of a fixed-mode volume register (bits 0-14 hold
@@ -58,6 +60,7 @@ fn fixed_volume(reg: u16) -> i32 {
 
 impl Voice {
     fn key_on(&mut self, ram: &[u8]) {
+        self.tail = None;
         self.addr = u32::from(self.start) * 8;
         self.repeat = self.start;
         self.counter = 0;
@@ -81,15 +84,24 @@ impl Voice {
     /// address (checked by the caller).
     fn decode_block(&mut self, ram: &[u8]) {
         let a = (self.addr as usize) & (RAM_SIZE - 16);
-        let header = ram[a];
+        // Keep the real SPU address for repeat flags, IRQs and voice reuse.
+        let block = self
+            .tail
+            .as_ref()
+            .and_then(|(base, bytes)| {
+                let offset = a.checked_sub(*base)?;
+                bytes.get(offset..offset + 16)
+            })
+            .unwrap_or(&ram[a..a + 16]);
+        let header = block[0];
         let shift = i32::from(header & 0x0F).min(12);
         let (f0, f1) = FILTERS[usize::from((header >> 4) & 7).min(4)];
-        self.block_flags = ram[a + 1];
+        self.block_flags = block[1];
         if self.block_flags & 4 != 0 {
             self.repeat = (a / 8) as u16;
         }
         for i in 0..28 {
-            let byte = ram[a + 2 + i / 2];
+            let byte = block[2 + i / 2];
             let nibble = if i % 2 == 0 { byte & 0x0F } else { byte >> 4 };
             let t = i32::from((nibble << 4) as i8) >> 4; // signed 4-bit
             let mut s = (t << 12) >> shift;
@@ -274,6 +286,29 @@ fn sat(v: i32) -> i32 {
 }
 
 impl Spu {
+    /// Keep a short, non-looping effect audible while the next area reuses
+    /// sound RAM. The current ADPCM block is already decoded.
+    pub fn keep_one_shot_tail(&mut self, index: usize) -> usize {
+        let Some(v) = self.voices.get_mut(index) else { return 0 };
+        if v.phase == Phase::Off || v.block_flags & 1 != 0 || v.tail.is_some() {
+            return 0;
+        }
+        let base = (v.addr as usize & (RAM_SIZE - 16)) + 16;
+        let bytes = &self.ram[base..(base + 8192).min(RAM_SIZE)];
+        for (i, block) in bytes.chunks_exact(16).enumerate() {
+            if block[1] & 1 == 0 {
+                continue;
+            }
+            if block[1] & 2 != 0 {
+                return 0;
+            }
+            let len = (i + 1) * 16;
+            v.tail = Some((base, bytes[..len].into()));
+            return len;
+        }
+        0
+    }
+
     pub fn key_on(&mut self, voices: u32) {
         for i in 0..VOICES {
             if voices & (1 << i) != 0 {
@@ -552,6 +587,54 @@ mod tests {
         assert!(peak > 10_000, "peak {peak}");
         assert_ne!(spu.voices[0].phase, Phase::Off, "looping voice stopped");
         assert_ne!(spu.endx & 1, 0, "loop end not flagged");
+    }
+
+    #[test]
+    fn outgoing_one_shot_survives_a_bank_write_until_rekeyed() {
+        let mut spu = Spu { control: CONTROL_ENABLE | CONTROL_UNMUTE, ..Default::default() };
+        let a = 0x2000;
+        spu.ram[a + 17] = 1;
+        spu.ram[a + 18..a + 32].fill(0x22);
+        let v = &mut spu.voices[16];
+        v.start = (a / 8) as u16;
+        v.pitch = 0x1000;
+        v.adsr1 = 0x00ff;
+        v.adsr2 = 0x2b;
+        spu.key_on(1 << 16);
+        for _ in 0..10 {
+            spu.tick();
+        }
+        assert_eq!(spu.keep_one_shot_tail(16), 16);
+        spu.key_off(1 << 16);
+        spu.ram[a + 18..a + 32].fill(0x55);
+        for _ in 10..28 {
+            spu.tick();
+        }
+        assert_eq!(spu.voices[16].samples[0], 0x2000);
+        for _ in 0..28 {
+            spu.tick();
+        }
+        assert_eq!(spu.voices[16].phase, Phase::Off);
+        spu.key_on(1 << 16);
+        for _ in 0..28 {
+            spu.tick();
+        }
+        assert_eq!(spu.voices[16].samples[0], 0x5000);
+    }
+
+    #[test]
+    fn no_tail_for_silent_looping_or_unterminated_samples() {
+        let mut spu = Spu::default();
+        assert_eq!(spu.keep_one_shot_tail(VOICES), 0);
+        assert_eq!(spu.keep_one_shot_tail(16), 0);
+        spu.voices[16].start = 0x2000 / 8;
+        spu.key_on(1 << 16);
+        assert_eq!(spu.keep_one_shot_tail(16), 0);
+        spu.ram[0x2011] = 3;
+        assert_eq!(spu.keep_one_shot_tail(16), 0);
+        spu.voices[16].start = 0xffff;
+        spu.key_on(1 << 16);
+        assert_eq!(spu.keep_one_shot_tail(16), 0);
     }
 
     /// A block ending without the repeat flag silences the voice.

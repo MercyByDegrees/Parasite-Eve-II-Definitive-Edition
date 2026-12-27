@@ -1,21 +1,6 @@
-//! Installing a mod from a .zip (the launcher's Mods screen): its files are
-//! extracted once into a folder of the mods folder, where the game reads
-//! them as any other mod's.
-//!
-//! A zip may hold the mod's files at its root (mod.toml, backgrounds/...)
-//! or in one folder; the mod's folder takes that folder's name, else the
-//! zip's. A mod already installed in that folder is replaced, keeping
-//! whether it is on and its place in the list (its mod.toml's `enabled`
-//! and `priority`).
-
+//! Legacy ZIP importer regression fixtures.
 use std::io::Read;
 use std::path::{Path, PathBuf};
-
-/// Extracts the mod in the zip at `zip` into the mods folder; returns the
-/// folder it went into.
-pub fn install_zip(zip: &Path) -> Result<PathBuf, String> {
-    install_zip_into(zip, &super::mods_dir())
-}
 
 fn install_zip_into(zip: &Path, mods: &Path) -> Result<PathBuf, String> {
     let fail = |e: &dyn std::fmt::Display| format!("{}: {e}", zip.display());
