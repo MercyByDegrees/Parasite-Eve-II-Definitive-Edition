@@ -421,15 +421,21 @@ fn main() -> ExitCode {
     drop_own_console();
     let mut images: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     let managed = recomplauncher::managed();
+    let show_launcher = managed && recomplauncher::take_launcher_choice(&mut images);
     let named = recomplauncher::disc_args(&images);
     // Easy Setup bypasses the launcher that normally opens the game log.
-    logfile::start((managed && named.is_some()).then(paths::new_log).and_then(Result::ok));
+    logfile::start((managed && !show_launcher && named.is_some()).then(paths::new_log).and_then(Result::ok));
     if let Some(result) = named {
         let Ok(discs) = result else {
             eprintln!("{USAGE}");
             logfile::drain();
             return ExitCode::from(20);
         };
+        if show_launcher {
+            let result = launcher::run(Some(discs));
+            dualsense::rumble::shutdown();
+            return result;
+        }
         images = discs.into();
     }
     if let Some(code) = indexed_tool(&images) {
@@ -460,7 +466,7 @@ fn main() -> ExitCode {
     let unattended =
         ["PE2_INPUT", "PE2_REPLAY", "PE2_LIBTEST", "PE2_SELFTEST"].iter().any(|v| std::env::var_os(v).is_some());
     if images.is_empty() && !unattended && !extract {
-        let result = launcher::run();
+        let result = launcher::run(None);
         dualsense::rumble::shutdown();
         return result;
     }

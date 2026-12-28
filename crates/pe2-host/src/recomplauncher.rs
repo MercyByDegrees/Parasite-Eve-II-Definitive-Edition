@@ -1,9 +1,16 @@
-//! Only RecompLauncher sessions use its data folder and disable updates.
+//! RecompLauncher owns executable updates. PE2DE manages optional artwork in its data folder.
 //! The named input arguments are also usable by hand to diagnose disc setup.
 use std::path::{Path, PathBuf};
 
 pub fn managed() -> bool {
     std::env::var_os("RECOMPLAUNCHER").as_deref() == Some(std::ffi::OsStr::new("1"))
+}
+
+/// RecompLauncher combines start.args and the player's Game Settings.
+pub fn take_launcher_choice(args: &mut Vec<PathBuf>) -> bool {
+    let Some(index) = args.iter().position(|p| p.as_os_str() == "--pe2de-launcher") else { return false };
+    args.remove(index);
+    true
 }
 
 /// Leave positional paths, --play and the normal launcher untouched. Never
@@ -57,6 +64,13 @@ mod tests {
         let expected = [PathBuf::from(&first[8..]), PathBuf::from(&second[8..])];
         assert_eq!(parse(&[first, second]), Some(Ok(expected.clone())));
         assert_eq!(parse(&[second, first]), Some(Ok(expected)));
+        for index in 0..=2 {
+            let mut args = vec![PathBuf::from(first), PathBuf::from(second)];
+            assert!(!take_launcher_choice(&mut args));
+            args.insert(index, "--pe2de-launcher".into());
+            assert!(take_launcher_choice(&mut args));
+            assert_eq!(disc_args(&args), parse(&[first, second]));
+        }
         for args in [
             vec![first],
             vec![first, first],
@@ -99,8 +113,9 @@ mod tests {
             assert_eq!(managed(), active);
             assert_eq!(crate::paths::user_dir(), Path::new(if active { "managed" } else { "standalone" }));
             if active {
-                assert!(!crate::pack_store::available());
-                assert!(crate::pack_store::check_installed().is_none());
+                let online = option_env!("PE2DE_PACK_ORIGIN") == Some("https://packs.pe2de.com");
+                assert_eq!(crate::pack_store::available(), online);
+                assert_eq!(crate::pack_store::check_installed().is_some(), online);
                 assert!(crate::launcher_update::check().is_none());
                 assert_eq!(crate::config::get().video.fullscreen, Some(true));
                 let data = crate::paths::user_dir();
@@ -118,6 +133,7 @@ mod tests {
                 .env("RECOMPLAUNCHER_MODE", "bigpicture")
                 .env("RECOMPLAUNCHER_DATA", "managed")
                 .env("PE2_HOME", "standalone")
+                .env_remove("PE2_LAUNCHER_SHOT")
                 .status()
                 .unwrap();
             assert!(status.success());

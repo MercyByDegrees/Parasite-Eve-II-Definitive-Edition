@@ -29,11 +29,13 @@ The launcher checks for pack and launcher updates separately. **Update pack** re
 
 ## Play through RecompLauncher
 
-In **Easy Setup**, select US Disc 1 (SLUS-01042) and Disc 2 (SLUS-01055). Choose a `.chd` file or the `.cue` sheet with its BIN tracks beside it. Keep both images in place. **Play** starts the game directly. RecompLauncher manages updates, and PE2DE uses the original artwork when the optional HD Pack is absent.
+In **Easy Setup**, select US Disc 1 (SLUS-01042) and Disc 2 (SLUS-01055). Choose a `.chd` file or the `.cue` sheet with its BIN tracks beside it. Keep both images in place. **Play** starts the game directly by default. RecompLauncher updates the application. PE2DE manages the optional HD artwork and uses the original graphics if the pack is absent.
 
 RecompLauncher keeps your cards in `recompdata/memcards`, settings in `recompdata/settings/pe2.toml` and logs in `recompdata/logs`. To bring over a save, close the game and copy your card into that memcards folder. Slot 1 defaults to `pe2_card1.mcd`. Back up any existing card first.
 
-To use an HD Pack you already have, choose **Skip Easy Setup** and press **Play** to open PE2DE. In **Setup**, select both discs, then **Browse for pack ZIP** and choose your existing archive. Keep its signed `.release` file beside it if the pack is newer than the bundled version. After verification, select **Finish** and re-enable Easy Setup for direct launches. The verified pack stays in `recompdata/DivergentEvolution`. PE2DE skips its own launcher and pack downloads under RecompLauncher.
+To manage artwork, open **Game Settings → Startup → On Play**, choose **PE2DE launcher & HD Pack**, then press **Play**. PE2DE uses your Easy Setup discs and checks installed artwork for updates each time its launcher opens. Choose **HD Pack** or **Update pack** to download, resume, verify, repair or import a ZIP. Downloads start only when you choose them. For a newer local ZIP, keep its signed `.release` file beside it. The verified pack stays in `recompdata/DivergentEvolution`.
+
+Keep this option selected for pack update notices. Choose **Start game directly** to skip the PE2DE launcher and its pack check.
 
 ## Enhancements
 

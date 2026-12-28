@@ -14,8 +14,8 @@ use std::{
 const SERVICE: Option<&str> = option_env!("PE2DE_PACK_ORIGIN");
 
 pub(super) fn origin() -> Option<&'static str> {
-    // Both update checks and the pack download require this origin.
-    SERVICE.filter(|s| *s == "https://packs.pe2de.com" && !crate::recomplauncher::managed())
+    // Optional artwork lives in the data folder, including under RecompLauncher.
+    SERVICE.filter(|s| *s == "https://packs.pe2de.com")
 }
 pub fn available() -> bool {
     origin().is_some()

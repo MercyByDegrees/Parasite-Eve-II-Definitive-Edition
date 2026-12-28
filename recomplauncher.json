@@ -47,6 +47,14 @@
   },
   "settings": [
     {
+      "id": "startup", "label": "On Play", "group": "Startup", "in": "args",
+      "help": "Open PE2DE to download the optional HD Pack or check for artwork updates. RecompLauncher manages PE2DE itself.",
+      "choices": [
+        { "label": "Start game directly", "args": [] },
+        { "label": "PE2DE launcher & HD Pack", "args": ["--pe2de-launcher"] }
+      ]
+    },
+    {
       "id": "scale", "label": "Internal resolution", "group": "Video",
       "help": "Choose 2x or higher for replacement artwork from an installed HD Pack.",
       "choices": [

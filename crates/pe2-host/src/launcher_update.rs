@@ -96,7 +96,10 @@ fn package(o: &Offer, get: impl Fn(&str) -> Option<Vec<u8>>) -> Option<Vec<u8>> 
         .find_map(|url| get(url).filter(|data| o.matches(data)))
 }
 pub fn check() -> Option<Receiver<Offer>> {
-    if !crate::pack_store::available() || std::env::var_os("PE2_LAUNCHER_SHOT").is_some() {
+    if crate::recomplauncher::managed()
+        || !crate::pack_store::available()
+        || std::env::var_os("PE2_LAUNCHER_SHOT").is_some()
+    {
         return None;
     }
     let (tx, rx) = mpsc::channel();
@@ -249,7 +252,9 @@ pub fn ready() {
     ONCE.call_once(|| {
         // If the upgrade rolls back before its first frame, the old launcher
         // must still find its pack. Only migrate after startup is acknowledged.
-        if let Some(id) = std::env::var(READY).ok().filter(|s| stage_name(s)) {
+        if !crate::recomplauncher::managed()
+            && let Some(id) = std::env::var(READY).ok().filter(|s| stage_name(s))
+        {
             let Ok(exe) = std::env::current_exe() else { return };
             let dir = exe.parent().unwrap().join(DIR).join(id);
             if regular(&dir).is_err() || write_new(&dir.join("ready"), b"ok").is_err() {

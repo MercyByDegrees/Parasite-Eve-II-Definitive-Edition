@@ -102,7 +102,7 @@ impl Launcher {
         match check.try_recv() {
             Ok(next) => {
                 // Keep Exit selected if the new row arrives during navigation.
-                if self.screen == super::Screen::Main && self.menu_focus >= 4 {
+                if self.screen == super::Screen::Main && self.menu_focus >= 4 && !crate::recomplauncher::managed() {
                     self.menu_focus += 1;
                 }
                 self.saved_download = crate::pack_store::saved_bytes(Some(&next));
@@ -131,6 +131,12 @@ impl Launcher {
         let lang = self.lang();
         ui.heading("HD Pack");
         ui.add_space(12.);
+        if crate::recomplauncher::managed() {
+            ui.weak(lang.t(
+                "PE2DE manages HD artwork. RecompLauncher updates the application.",
+                "O PE2DE gerencia a arte HD. O RecompLauncher atualiza o aplicativo.",
+            ));
+        }
         if let Some(next) = &self.pack_update {
             ui.label(format!("v{}   ·   {:.2} GiB", next.version(), next.size as f64 / 1073741824.));
         }
@@ -294,8 +300,8 @@ impl Launcher {
                 ));
             } else if crate::recomplauncher::managed() {
                 ui.label(lang.t(
-                    "Optional HD Pack. Choose an existing ZIP or finish to play with the original artwork.",
-                    "Pacote HD opcional. Escolha um ZIP existente ou conclua para jogar com a arte original.",
+                    "The HD Pack is optional. You can play with the original artwork.",
+                    "O Pacote HD é opcional. Você pode jogar com a arte original.",
                 ));
             } else {
                 ui.label(lang.t(
@@ -309,7 +315,7 @@ impl Launcher {
                 if self.hd_installed && self.focus.button(ui, lang.t("Verify", "Verificar"), true) {
                     self.start_install(ui.ctx(), Operation::Verify);
                 }
-                if self.screen == super::Screen::Setup(4)
+                if (self.screen == super::Screen::Setup(4) || crate::recomplauncher::managed())
                     && self.focus.button(ui, lang.t("Browse for pack ZIP...", "Procurar pacote ZIP..."), ready)
                 {
                     self.start_install(ui.ctx(), Operation::Import);

@@ -781,13 +781,16 @@ fn start_screen(disc_one: bool, both_discs: bool, installed: bool) -> Screen {
 }
 
 impl Launcher {
-    fn new(art: Option<Art>, icons: bool) -> Launcher {
+    fn new(art: Option<Art>, icons: bool, discs: Option<[PathBuf; 2]>) -> Launcher {
         let file = crate::config::file_path();
         let doc = std::fs::read_to_string(&file)
             .ok()
             .and_then(|t| t.parse::<toml_edit::DocumentMut>().ok())
             .unwrap_or_else(|| EXAMPLE.parse().expect("pe2.example.toml parses"));
-        let saved = Settings::load(&doc);
+        let mut saved = Settings::load(&doc);
+        if let Some(discs) = discs {
+            saved.discs = discs.map(|path| path.to_string_lossy().into_owned());
+        }
         let mut launcher = Launcher {
             drag_window: None,
             file,
@@ -934,7 +937,12 @@ impl Launcher {
             }
         };
         let mut command = std::process::Command::new(exe);
-        command.arg("--play");
+        // Easy Setup supplies both paths without writing the player's TOML.
+        if crate::recomplauncher::managed() && self.saved.discs.iter().all(|p| !p.trim().is_empty()) {
+            command.args(self.saved.discs.iter().map(|p| crate::paths::user_dir().join(p.trim())));
+        } else {
+            command.arg("--play");
+        }
         // The user can start playing without ever opening Controls or saving settings.
         // Pass this session's selection directly, including the temporary fallback.
         command.env("PE2_LAUNCH_CONTROLLER", &self.controllers.active);
@@ -1082,6 +1090,8 @@ impl Launcher {
             };
             update_label = format!("{label}  ·  {}", pack.version());
             buttons.push((Icon::PackUpdate, update_label.as_str(), !running));
+        } else if crate::recomplauncher::managed() {
+            buttons.push((Icon::PackUpdate, lang.t("HD Pack", "Pacote HD"), !running));
         }
         let launcher_label;
         if let Some(offer) = &self.launcher_offer {
@@ -1134,6 +1144,11 @@ impl Launcher {
                         self.edit = self.saved.clone();
                         self.recheck();
                         self.go(Screen::Setup(0));
+                    }
+                    Icon::PackUpdate if crate::recomplauncher::managed() => {
+                        self.edit = self.saved.clone();
+                        self.recheck();
+                        self.go(if self.both_discs_ready() { Screen::PackUpdate } else { Screen::Setup(1) });
                     }
                     Icon::PackUpdate => self.begin_update(ui.ctx()),
                     Icon::LauncherUpdate => {
@@ -1468,8 +1483,7 @@ impl Launcher {
         self.focus.reset();
     }
 
-    // Skip Easy Setup still opens this window. The HD Pack is optional
-    // under RecompLauncher and can be imported from a local ZIP.
+    // Under RecompLauncher the HD Pack is optional.
     fn pack_ready(&self) -> bool {
         self.hd_installed || crate::recomplauncher::managed()
     }
@@ -2000,7 +2014,7 @@ impl eframe::App for Launcher {
 
 impl Launcher {
     /// PE2_LAUNCHER_SHOT=<file.png> (with PE2_LAUNCHER_SCREEN=main,
-    /// settings, controls or setup, and PE2_LAUNCHER_TAB=<n> for the
+    /// settings, controls, pack or setup, and PE2_LAUNCHER_TAB=<n> for the
     /// settings' tab or the controller's mapping): saves the launcher's
     /// picture once it settles, and quits. For checking its looks.
     fn debug_shot(&mut self, ctx: &egui::Context) {
@@ -2014,6 +2028,7 @@ impl Launcher {
             self.screen = match std::env::var("PE2_LAUNCHER_SCREEN").as_deref() {
                 Ok("settings") => Screen::Settings,
                 Ok("controls") => Screen::Controls,
+                Ok("pack") => Screen::PackUpdate,
                 Ok("setup") => Screen::Setup(tab.min(4) as u8),
                 _ => self.screen,
             };
@@ -2193,7 +2208,7 @@ fn set_style(ctx: &egui::Context) {
 }
 
 /// Runs the launcher until it is closed.
-pub fn run() -> ExitCode {
+pub fn run(discs: Option<[PathBuf; 2]>) -> ExitCode {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(crate::TITLE)
         .with_inner_size(WINDOW)
@@ -2206,10 +2221,10 @@ pub fn run() -> ExitCode {
         viewport = viewport.with_icon(egui::IconData { rgba, width: side, height: side });
     }
     let options = eframe::NativeOptions { viewport, renderer: eframe::Renderer::Glow, ..Default::default() };
-    let creator = Box::new(|cc: &eframe::CreationContext<'_>| {
+    let creator = Box::new(move |cc: &eframe::CreationContext<'_>| {
         let (icons, _) = add_fonts(&cc.egui_ctx, false);
         set_style(&cc.egui_ctx);
-        Ok(Box::new(Launcher::new(Art::load(&cc.egui_ctx), icons)) as Box<dyn eframe::App>)
+        Ok(Box::new(Launcher::new(Art::load(&cc.egui_ctx), icons, discs)) as Box<dyn eframe::App>)
     });
     match eframe::run_native(crate::TITLE, options, creator) {
         Ok(()) => ExitCode::SUCCESS,
