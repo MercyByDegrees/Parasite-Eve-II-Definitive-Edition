@@ -70,12 +70,25 @@ const USAGE: &str = "usage: pe2 [disc 1 image] [disc 2 image]\n\
 /// let it go, so no empty console window stays behind the game. Started
 /// from a terminal, the console is shared and keeps the logs.
 fn drop_own_console() {
-    use windows_sys::Win32::System::Console::{FreeConsole, GetConsoleProcessList};
+    use windows_sys::Win32::System::Console::{
+        FreeConsole, GetConsoleMode, GetConsoleProcessList, GetStdHandle, SetStdHandle,
+        STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    };
     let mut ids = [0u32; 2];
-    // SAFETY: a two-entry buffer for the list.
+    // SAFETY: valid buffers for the list and mode. Clear only handles
+    // belonging to the console we detach, never redirected files or pipes.
     unsafe {
         if GetConsoleProcessList(ids.as_mut_ptr(), ids.len() as u32) == 1 {
-            FreeConsole();
+            let streams = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE];
+            let mut mode = 0;
+            let console = streams.map(|id| GetConsoleMode(GetStdHandle(id), &mut mode) != 0);
+            if FreeConsole() != 0 {
+                for (id, detached) in streams.into_iter().zip(console) {
+                    if detached {
+                        SetStdHandle(id, std::ptr::null_mut());
+                    }
+                }
+            }
         }
     }
 }
@@ -427,8 +440,15 @@ fn main() -> ExitCode {
             _ => ExitCode::from(20),
         };
     }
-    let show_launcher = managed && recomplauncher::take_launcher_choice(&mut images);
-    let named = recomplauncher::disc_args(&images);
+    let show_launcher = managed && (recomplauncher::take_launcher_choice(&mut images)
+        || recomplauncher::mode() == recomplauncher::Mode::Launcher);
+    // Only an empty direct launch can reuse the managed setup. Never mix
+    // one supplied disc with another from disk or intercept a game child.
+    let named = if managed && !show_launcher && images.is_empty() {
+        launcher::saved_pair().map(Ok)
+    } else {
+        recomplauncher::disc_args(&images)
+    };
     let direct = managed && !show_launcher && named.is_some();
     // Easy Setup bypasses the launcher that normally opens the game log.
     logfile::start(direct.then(paths::new_log).and_then(Result::ok));
@@ -472,7 +492,7 @@ fn main() -> ExitCode {
     // the PE2_* variables drive. It plays with `--play`.
     let unattended =
         ["PE2_INPUT", "PE2_REPLAY", "PE2_LIBTEST", "PE2_SELFTEST"].iter().any(|v| std::env::var_os(v).is_some());
-    if images.is_empty() && !unattended && !extract {
+    if images.is_empty() && (!unattended || managed) && !extract {
         let result = launcher::run(None, None);
         dualsense::rumble::shutdown();
         return result;
@@ -542,7 +562,7 @@ fn main() -> ExitCode {
         }
     }
     // Check only after validating the discs and card, before mounting artwork.
-    let start = if direct && !tests { recomplauncher::startup() } else { recomplauncher::Start::Play };
+    let start = if direct && !tests { recomplauncher::startup(&images) } else { recomplauncher::Start::Play };
     if matches!(start, recomplauncher::Start::Cancel) {
         logfile::drain();
         return ExitCode::SUCCESS;

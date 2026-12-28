@@ -1,9 +1,31 @@
-//! RecompLauncher owns executable updates. PE2DE manages optional artwork in its data folder.
+//! RecompLauncher and Quiver own executable updates. PE2DE manages optional artwork.
 //! The named input arguments are also usable by hand to diagnose disc setup.
 use std::path::{Path, PathBuf};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Standalone,
+    Direct,
+    Launcher,
+}
+
+pub fn mode() -> Mode {
+    // Quiver's "Open the app's own launcher first" removes the direct-play
+    // flag, but keeps both the data directory and mode. A data path alone
+    // remains a standalone path override, and an explicit 0 stays off.
+    match std::env::var_os("RECOMPLAUNCHER") {
+        Some(flag) if flag == "1" => Mode::Direct,
+        None if std::env::var_os("RECOMPLAUNCHER_DATA").is_some_and(|d| !d.is_empty())
+            && matches!(std::env::var("RECOMPLAUNCHER_MODE").as_deref(), Ok("desktop" | "bigpicture")) =>
+        {
+            Mode::Launcher
+        }
+        _ => Mode::Standalone,
+    }
+}
+
 pub fn managed() -> bool {
-    std::env::var_os("RECOMPLAUNCHER").as_deref() == Some(std::ffi::OsStr::new("1"))
+    mode() != Mode::Standalone
 }
 
 pub const PACK_CHECK: &str = "--pe2de-pack-check";
@@ -18,13 +40,22 @@ pub enum Start {
 
 /// The launcher and game each need a winit event loop. Keep the game in the
 /// original process RecompLauncher tracks. Only the helper opens a prompt.
-pub fn startup() -> Start {
+pub fn startup(discs: &[PathBuf]) -> Start {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         IDCONTINUE, IDTRYAGAIN, MB_CANCELTRYCONTINUE, MB_ICONWARNING, MB_SETFOREGROUND, MessageBoxW,
     };
     loop {
         let result = std::env::current_exe().and_then(|exe| {
-            prompt_command(exe).arg(PACK_CHECK).args(std::env::args_os().skip(1)).status()
+            // Local library entries may not have supplied any arguments.
+            // Give the helper the exact pair that the game validated.
+            let mut command = prompt_command(exe);
+            command.arg(PACK_CHECK);
+            for (key, path) in ["--disc1=", "--disc2="].into_iter().zip(discs) {
+                let mut arg = std::ffi::OsString::from(key);
+                arg.push(path);
+                command.arg(arg);
+            }
+            command.status()
         });
         match result {
             Ok(status) if status.code() == Some(CANCELLED.into()) => return Start::Cancel,
@@ -272,8 +303,14 @@ mod tests {
     fn managed_environment() {
         // Child test processes get isolated environments and OnceLocks.
         const CHILD: &str = "PE2_TEST_MANAGED";
-        if let Ok(mode) = std::env::var(CHILD) {
-            let active = mode == "1";
+        if let Ok(case) = std::env::var(CHILD) {
+            let expected = match case.as_str() {
+                "1" => Mode::Direct,
+                "quiver" | "quiver-big" => Mode::Launcher,
+                _ => Mode::Standalone,
+            };
+            assert_eq!(mode(), expected);
+            let active = expected != Mode::Standalone;
             assert_eq!(managed(), active);
             assert_eq!(crate::paths::user_dir(), Path::new(if active { "managed" } else { "standalone" }));
             if active {
@@ -281,7 +318,7 @@ mod tests {
                 assert_eq!(crate::pack_store::available(), online);
                 assert_eq!(crate::pack_store::check_installed().is_some(), online);
                 assert!(crate::launcher_update::check().is_none());
-                assert_eq!(crate::config::get().video.fullscreen, Some(true));
+                assert_eq!(crate::config::get().video.fullscreen, (case != "quiver").then_some(true));
                 let data = crate::paths::user_dir();
                 assert!(local_card(data, &crate::runtime::memcard::default_path(data, 0)));
                 assert!(!local_card(data, Path::new("standalone/memcards/save.mcd")));
@@ -289,18 +326,24 @@ mod tests {
             }
             return;
         }
-        for mode in ["1", "0"] {
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
+        for case in ["1", "0", "quiver", "quiver-big", "data-only", "mode-only"] {
+            let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+            command
                 .args(["--exact", "recomplauncher::tests::managed_environment"])
-                .env(CHILD, mode)
-                .env("RECOMPLAUNCHER", mode)
+                .env(CHILD, case)
+                .env_remove("RECOMPLAUNCHER")
                 .env("RECOMPLAUNCHER_MODE", "bigpicture")
                 .env("RECOMPLAUNCHER_DATA", "managed")
                 .env("PE2_HOME", "standalone")
-                .env_remove("PE2_LAUNCHER_SHOT")
-                .status()
-                .unwrap();
-            assert!(status.success());
+                .env_remove("PE2_LAUNCHER_SHOT");
+            match case {
+                "1" | "0" => command.env("RECOMPLAUNCHER", case),
+                "quiver" => command.env("RECOMPLAUNCHER_MODE", "desktop"),
+                "data-only" => command.env_remove("RECOMPLAUNCHER_MODE"),
+                "mode-only" => command.env_remove("RECOMPLAUNCHER_DATA"),
+                _ => &mut command,
+            };
+            assert!(command.status().unwrap().success(), "{case}");
         }
     }
 }

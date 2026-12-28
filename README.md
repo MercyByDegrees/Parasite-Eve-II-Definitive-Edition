@@ -27,7 +27,9 @@ Aya’s story, the original combat, puzzles and single-player progression guide 
 
 The launcher checks for pack and launcher updates separately. **Update pack** reuses unchanged files from the installed pack when available. It builds a second archive and verifies it before switching versions. Allow enough free space for both archives. **Update launcher** checks the signed download, replaces the executable and license files, and restarts the launcher. Your settings, memory cards and pack stay in place. No account is required.
 
-## Play through RecompLauncher
+## Play through RecompLauncher or Quiver
+
+The same Windows ZIP works standalone and in both libraries. For a local Quiver import, point it at `PE2DE.exe`. Leave **Open the app’s own launcher first** enabled for the Shelter menu. Turn it off for direct play. If Quiver supplies no disc paths, complete PE2DE Setup once with both US discs. Direct play uses that saved pair and returns to Setup if either disc moves. Library launches keep their own data folder and leave executable updates to the library. For a manually added program, update the files yourself.
 
 In **Easy Setup**, select US Disc 1 (SLUS-01042) and Disc 2 (SLUS-01055). Choose a `.chd` file or the `.cue` sheet with its BIN tracks beside it. Keep both images in place. **Play** starts the game directly by default. RecompLauncher updates the application. PE2DE manages the optional HD artwork and uses the original graphics if the pack is absent.
 

@@ -668,6 +668,17 @@ impl Settings {
     }
 }
 
+/// Quiver can import a local program without catalog disc mappings.
+/// If a saved disc was moved or swapped, take the player back to Setup.
+pub(crate) fn saved_pair() -> Option<[PathBuf; 2]> {
+    let discs = &crate::config::get().discs;
+    let pair = [discs.disc1.as_ref()?, discs.disc2.as_ref()?];
+    for (index, path) in pair.iter().enumerate() {
+        check_disc(path.to_str()?, index, Lang::En).ok()?;
+    }
+    Some(pair.map(PathBuf::clone))
+}
+
 /// Whether `path` is the expected disc of Parasite Eve II (USA).
 fn check_disc(path: &str, disc: usize, lang: Lang) -> Result<(), String> {
     if path.trim().is_empty() {
@@ -708,6 +719,7 @@ type InstallJob = Arc<std::sync::Mutex<Option<Result<String, String>>>>;
 
 struct Launcher {
     startup_result: Arc<std::sync::atomic::AtomicU8>,
+    game_tx: std::sync::mpsc::Sender<std::process::Child>,
     drag_window: Option<isize>,
     file: PathBuf,
     doc: toml_edit::DocumentMut,
@@ -792,6 +804,7 @@ impl Launcher {
         discs: Option<[PathBuf; 2]>,
         prompt: Option<StartupPrompt>,
         startup_result: Arc<std::sync::atomic::AtomicU8>,
+        game_tx: std::sync::mpsc::Sender<std::process::Child>,
     ) -> Launcher {
         let file = crate::config::file_path();
         let doc = std::fs::read_to_string(&file)
@@ -810,6 +823,7 @@ impl Launcher {
         };
         let mut launcher = Launcher {
             startup_result,
+            game_tx,
             drag_window: None,
             file,
             doc,
@@ -858,6 +872,8 @@ impl Launcher {
             Screen::SignIn
         } else if offering {
             Screen::PackOffer
+        } else if crate::recomplauncher::managed() && matches!(launcher.checks[0], Some(Ok(()))) && !launcher.both_discs_ready() {
+            Screen::Setup(1)
         } else {
             start_screen(launcher.saved_disc_ready, launcher.both_discs_ready(), launcher.pack_ready())
         };
@@ -911,7 +927,7 @@ impl Launcher {
         let lang = self.lang();
         self.checks = [0, 1].map(|d| Some(check_disc(&self.edit.discs[d], d, lang)));
         if self.edit.discs == self.saved.discs {
-            self.saved_disc_ready = matches!(self.checks[0], Some(Ok(())));
+            self.saved_disc_ready = self.required_discs_ready();
         }
     }
 
@@ -932,7 +948,7 @@ impl Launcher {
                     self.controllers.commit();
                 }
                 self.saved = self.edit.clone();
-                self.saved_disc_ready = matches!(self.checks[0], Some(Ok(())));
+                self.saved_disc_ready = self.required_discs_ready();
                 self.message = None;
             }
             Err(e) => self.message = Some(format!("{}: {e}", self.file.display())),
@@ -989,6 +1005,7 @@ impl Launcher {
         self.starting.store(true, Ordering::SeqCst);
         let (running, starting, error, ctx) =
             (self.running.clone(), self.starting.clone(), self.launch_error.clone(), ctx.clone());
+        let managed_game = crate::recomplauncher::managed().then(|| self.game_tx.clone());
         std::thread::spawn(move || {
             let mut child = match command.spawn() {
                 Ok(c) => c,
@@ -1010,6 +1027,13 @@ impl Launcher {
             }
             starting.store(false, Ordering::SeqCst);
             if child.try_wait().ok().flatten().is_none() {
+                if let Some(tx) = managed_game {
+                    // The library tracks the original process for playtime and save backups.
+                    // Dispose of the launcher UI and its input devices before waiting.
+                    let _ = tx.send(child);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    return;
+                }
                 // The game runs on its own; it changes pe2.toml itself
                 // (its Options), which a launcher left open would undo.
                 std::process::exit(0);
@@ -1084,7 +1108,7 @@ impl Launcher {
     fn main_screen(&mut self, ui: &mut egui::Ui, window: Option<isize>) {
         use egui::{Align2, Color32, FontId, Rect, pos2, vec2};
         let lang = self.lang();
-        let ready = self.checks[0].as_ref().is_some_and(|c| c.is_ok());
+        let ready = self.required_discs_ready();
         let running = self.running.load(Ordering::SeqCst);
         let full = ui.max_rect();
         let ink = Color32::from_rgb(217, 225, 217);
@@ -1448,11 +1472,12 @@ impl Launcher {
             }
         }
         if self.install_job.is_some() { return; }
-        let discs_ok = self.both_discs_ready()
-            || (self.hd_installed && matches!(self.checks[0], Some(Ok(()))));
+        let discs_ok = self.both_discs_ready() || (self.hd_installed && self.required_discs_ready());
         if step == 1 && !discs_ok {
             ui.add_space(8.0);
-            ui.label(if self.hd_installed {
+            ui.label(if crate::recomplauncher::managed() {
+                lang.t("Select both US discs to continue.", "Selecione os dois discos dos EUA para continuar.")
+            } else if self.hd_installed {
                 lang.t("Select Disc 1 to continue.", "Selecione o disco 1 para continuar.")
             } else {
                 lang.t("Both US discs are required to install the HD Pack.",
@@ -1507,7 +1532,11 @@ impl Launcher {
         self.focus.reset();
     }
 
-    // Under RecompLauncher the HD Pack is optional.
+    fn required_discs_ready(&self) -> bool {
+        matches!(self.checks[0], Some(Ok(()))) && (!crate::recomplauncher::managed() || self.both_discs_ready())
+    }
+
+    // The HD Pack is optional under either external launcher.
     fn pack_ready(&self) -> bool {
         self.hd_installed || crate::recomplauncher::managed()
     }
@@ -2246,6 +2275,7 @@ pub fn run(discs: Option<[PathBuf; 2]>, prompt: Option<StartupPrompt>) -> ExitCo
     let offering = prompt.is_some();
     let result = Arc::new(std::sync::atomic::AtomicU8::new(crate::recomplauncher::CANCELLED));
     let startup_result = result.clone();
+    let (game_tx, game_rx) = std::sync::mpsc::channel();
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(crate::TITLE)
         .with_inner_size(WINDOW)
@@ -2261,11 +2291,19 @@ pub fn run(discs: Option<[PathBuf; 2]>, prompt: Option<StartupPrompt>) -> ExitCo
     let creator = Box::new(move |cc: &eframe::CreationContext<'_>| {
         let (icons, _) = add_fonts(&cc.egui_ctx, false);
         set_style(&cc.egui_ctx);
-        Ok(Box::new(Launcher::new(Art::load(&cc.egui_ctx), icons, discs, prompt, startup_result)) as Box<dyn eframe::App>)
+        Ok(Box::new(Launcher::new(Art::load(&cc.egui_ctx), icons, discs, prompt, startup_result, game_tx)) as Box<dyn eframe::App>)
     });
     match eframe::run_native(crate::TITLE, options, creator) {
         Ok(()) if offering => ExitCode::from(result.load(Ordering::SeqCst)),
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {
+            let Ok(mut child) = game_rx.try_recv() else { return ExitCode::SUCCESS };
+            crate::dualsense::rumble::shutdown();
+            match child.wait() {
+                Ok(status) if status.success() => ExitCode::SUCCESS,
+                Ok(status) => status.code().and_then(|c| u8::try_from(c).ok()).map(ExitCode::from).unwrap_or(ExitCode::FAILURE),
+                Err(_) => ExitCode::FAILURE,
+            }
+        }
         Err(e) => {
             eprintln!("pe2: launcher: {e}");
             ExitCode::FAILURE
