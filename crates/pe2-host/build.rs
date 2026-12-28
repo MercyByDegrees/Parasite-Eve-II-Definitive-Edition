@@ -63,13 +63,13 @@ fn commit(root: &Path) {
     };
     let commit = git(&["rev-parse", "--short=9", "HEAD"]).unwrap_or_else(|| "unknown".to_string());
     println!("cargo:rustc-env=PE2_COMMIT={commit}");
-    // Again on a new commit: HEAD, or the branch it names, moves (a packed
-    // branch has no file of its own: then the packed list).
-    // (Only files there: cargo runs this again each build for a missing one.)
-    if let Some(dir) = git(&["rev-parse", "--absolute-git-dir"]).map(PathBuf::from) {
-        let branch = git(&["symbolic-ref", "-q", "HEAD"]);
-        let watched = [Some(dir.join("HEAD")), Some(dir.join("packed-refs")), branch.map(|b| dir.join(b))];
-        for path in watched.into_iter().flatten().filter(|p| p.exists()) {
+    // Linked worktrees keep HEAD locally but share the branch refs. Let Git
+    // resolve both locations so the next release records the right revision.
+    let branch = git(&["symbolic-ref", "-q", "HEAD"]);
+    let watched = [Some("HEAD"), Some("packed-refs"), branch.as_deref()];
+    for name in watched.into_iter().flatten() {
+        let path = git(&["rev-parse", "--path-format=absolute", "--git-path", name]).map(PathBuf::from);
+        if let Some(path) = path.filter(|p| p.is_file()) {
             println!("cargo:rerun-if-changed={}", path.display());
         }
     }
