@@ -19,23 +19,51 @@ pub enum Start {
 /// The launcher and game each need a winit event loop. Keep the game in the
 /// original process RecompLauncher tracks. Only the helper opens a prompt.
 pub fn startup() -> Start {
-    use std::os::windows::process::CommandExt;
-    let result = std::env::current_exe().and_then(|exe| {
-        std::process::Command::new(exe)
-            .creation_flags(0x08000000) // CREATE_NO_WINDOW
-            .arg(PACK_CHECK)
-            .args(std::env::args_os().skip(1))
-            .status()
-    });
-    match result {
-        Ok(status) if status.code() == Some(CANCELLED.into()) => Start::Cancel,
-        Ok(status) if status.code() == Some(WITHOUT_TRACKING.into()) => Start::WithoutTracking,
-        Ok(status) if status.success() => Start::Play,
-        other => {
-            eprintln!("pe2: startup prompts unavailable ({other:?}), continuing");
-            Start::Play
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        IDCONTINUE, IDTRYAGAIN, MB_CANCELTRYCONTINUE, MB_ICONWARNING, MB_SETFOREGROUND, MessageBoxW,
+    };
+    loop {
+        let result = std::env::current_exe().and_then(|exe| {
+            prompt_command(exe).arg(PACK_CHECK).args(std::env::args_os().skip(1)).status()
+        });
+        match result {
+            Ok(status) if status.code() == Some(CANCELLED.into()) => return Start::Cancel,
+            Ok(status) if status.code() == Some(WITHOUT_TRACKING.into()) => return Start::WithoutTracking,
+            Ok(status) if status.success() => return Start::Play,
+            other => eprintln!("pe2: startup prompts unavailable ({other:?})"),
+        }
+        if !crate::launcher::needs_sign_in() {
+            return Start::Play;
+        }
+        // A failed helper is not consent to skip the sign-in for this session.
+        // SAFETY: both strings are static and NUL-terminated. No owner window yet.
+        let choice = unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                windows_sys::w!("PE2DE couldn't open RetroAchievements sign-in.\n\nChoose Try Again to sign in, Continue to play without tracking this time, or Cancel to stop."),
+                windows_sys::w!("PE2DE - RetroAchievements"),
+                MB_CANCELTRYCONTINUE | MB_ICONWARNING | MB_SETFOREGROUND,
+            )
+        };
+        match choice {
+            IDTRYAGAIN => continue,
+            IDCONTINUE => return Start::WithoutTracking,
+            _ => return Start::Cancel,
         }
     }
+}
+
+fn prompt_command(exe: PathBuf) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+    let mut cmd = std::process::Command::new(exe);
+    // FreeConsole can leave stale standard handles. Inheriting even one
+    // makes Windows fail the spawn with ERROR_INVALID_HANDLE before any UI.
+    cmd.creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    cmd
 }
 
 pub enum StartupPrompt {
@@ -115,6 +143,33 @@ pub fn prepare_card(home: &Path, path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prompt_survives_stale_console_handles() {
+        use windows_sys::Win32::System::Console::{STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle};
+        const CHILD: &str = "PE2_TEST_STALE_HANDLES";
+        let exe = std::env::current_exe().unwrap();
+        if std::env::var_os(CHILD).is_some() {
+            // Only change handles in this isolated process. Simulate a closed
+            // console left behind by a desktop launch, with stderr still valid.
+            for stream in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE] {
+                // SAFETY: SetStdHandle stores the value without dereferencing it.
+                assert_ne!(unsafe { SetStdHandle(stream, 0x7fff_fffcusize as _) }, 0);
+            }
+            let status = prompt_command(exe).args(["--list", "--exact", "no_such_test"]).status();
+            if !matches!(status, Ok(s) if s.success()) {
+                eprintln!("prompt child failed: {status:?}");
+                std::process::exit(1);
+            }
+            std::process::exit(0);
+        }
+        let status = std::process::Command::new(exe)
+            .args(["--exact", "recomplauncher::tests::prompt_survives_stale_console_handles"])
+            .env(CHILD, "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
 
     #[test]
     fn artwork_is_optional_and_a_slow_or_empty_check_never_prompts() {

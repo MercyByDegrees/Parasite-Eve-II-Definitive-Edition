@@ -52,7 +52,7 @@
     },
     {
       "id": "retroachievements", "label": "RetroAchievements (Casual)", "group": "General",
-      "help": "Uses your PE2DE sign-in on this PC. Direct play prompts you if none is saved. The in-game Casual notice confirms tracking. The Achievements tab is a separate service.",
+      "help": "If no login is saved, PE2DE asks for your RetroAchievements username and password each time you start the game directly. Play without tracking skips sign-in for that session only.",
       "choices": [
         { "label": "Off", "set": { "general/retroachievements": "false" } },
         { "label": "On", "set": { "general/retroachievements": "true" } }
