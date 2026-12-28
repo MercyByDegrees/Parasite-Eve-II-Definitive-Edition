@@ -1,0 +1,217 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "MercyByDegrees/Parasite-Eve-II-Divergent-Evolution",
+  "name": "Parasite Eve II: Divergent Evolution",
+  "inputs": [
+    {
+      "id": "disc1",
+      "label": "US Disc 1 (SLUS-01042). Choose .chd or .cue with its .bin tracks beside it.",
+      "role": "disc",
+      "formats": [{ "type": "file", "extensions": ["chd", "cue"] }],
+      "check": { "ids": ["SLUS-01042"] }
+    },
+    {
+      "id": "disc2",
+      "label": "US Disc 2 (SLUS-01055). Choose .chd or .cue with its .bin tracks beside it.",
+      "role": "disc",
+      "formats": [{ "type": "file", "extensions": ["chd", "cue"] }],
+      "check": { "ids": ["SLUS-01055"] }
+    }
+  ],
+  "start": {
+    "program": ["PE2DE.exe"],
+    "args": ["--disc1={input:disc1}", "--disc2={input:disc2}"],
+    "opens": "game"
+  },
+  "handles_discord_presence": true,
+  "config": [
+    {
+      "id": "main",
+      "format": "toml",
+      "file": [{ "path": "{data}/settings/pe2.toml" }]
+    }
+  ],
+  "saves": ["{data}/memcards"],
+  "folders": {
+    "saves": [{ "path": "{data}/memcards" }],
+    "logs": [{ "path": "{data}/logs" }],
+    "mods": [{ "path": "{data}/mods" }]
+  },
+  "actions": [
+    { "id": "mods", "label": "Open Mods Folder", "open": "mods" }
+  ],
+  "exit_codes": {
+    "20": "Choose both US discs in Easy Setup. Check the disc order and keep each .cue beside its .bin tracks.",
+    "21": "Check the Slot 1 card in recompdata/memcards. Use a writable folder and a formatted 128 KB PlayStation card."
+  },
+  "settings": [
+    {
+      "id": "scale", "label": "Internal resolution", "group": "Video",
+      "help": "Choose 2x or higher for replacement artwork from an installed HD Pack.",
+      "choices": [
+        { "label": "1x", "set": { "video/scale": "1" } },
+        { "label": "2x", "set": { "video/scale": "2" } },
+        { "label": "3x", "set": { "video/scale": "3" } },
+        { "label": "4x", "set": { "video/scale": "4" } },
+        { "label": "5x", "set": { "video/scale": "5" } },
+        { "label": "6x", "set": { "video/scale": "6" } },
+        { "label": "7x", "set": { "video/scale": "7" } },
+        { "label": "8x", "set": { "video/scale": "8" } }
+      ],
+      "defaults": { "video/scale": "4" }
+    },
+    {
+      "id": "fullscreen", "label": "Fullscreen", "group": "Video",
+      "choices": [
+        { "label": "Off", "set": { "video/fullscreen": "false" } },
+        { "label": "On", "set": { "video/fullscreen": "true" } }
+      ],
+      "defaults": { "video/fullscreen": "false" }
+    },
+    {
+      "id": "widescreen", "label": "Widescreen (16:9)", "group": "Video",
+      "help": "Zooms field scenes to fill a widescreen display. Use the right stick or Page Up and Page Down to look up and down.",
+      "choices": [
+        { "label": "Off", "set": { "video/widescreen": "false" } },
+        { "label": "On", "set": { "video/widescreen": "true" } }
+      ],
+      "defaults": { "video/widescreen": "true" }
+    },
+    {
+      "id": "frame_interpolation", "label": "60 fps motion", "group": "Video",
+      "choices": [
+        { "label": "Off", "set": { "video/frame_interpolation": "false" } },
+        { "label": "On", "set": { "video/frame_interpolation": "true" } }
+      ],
+      "defaults": { "video/frame_interpolation": "true" }
+    },
+    {
+      "id": "texture_filter", "label": "3D textures", "group": "Video",
+      "choices": [
+        { "label": "Sharp", "set": { "video/texture_filter": "\"nearest\"" } },
+        { "label": "Smooth", "set": { "video/texture_filter": "\"bilinear\"" } }
+      ],
+      "defaults": { "video/texture_filter": "\"nearest\"" }
+    },
+    {
+      "id": "background_filter", "label": "Backgrounds", "group": "Video",
+      "choices": [
+        { "label": "Sharp", "set": { "video/background_filter": "\"nearest\"" } },
+        { "label": "Smooth", "set": { "video/background_filter": "\"bicubic\"" } }
+      ],
+      "defaults": { "video/background_filter": "\"nearest\"" }
+    },
+    {
+      "id": "hd_fonts", "label": "HD fonts", "group": "Video",
+      "choices": [
+        { "label": "Off", "set": { "video/hd_fonts": "false" } },
+        { "label": "On", "set": { "video/hd_fonts": "true" } }
+      ],
+      "defaults": { "video/hd_fonts": "true" }
+    },
+    {
+      "id": "original_maps", "label": "Map artwork", "group": "Video",
+      "help": "Redrawn maps require the HD Pack.",
+      "choices": [
+        { "label": "Redrawn", "set": { "video/original_maps": "false" } },
+        { "label": "Original (Crisp)", "set": { "video/original_maps": "true" } }
+      ],
+      "defaults": { "video/original_maps": "false" }
+    },
+    {
+      "id": "integer_scaling", "label": "Integer scaling", "group": "Video",
+      "choices": [
+        { "label": "Off", "set": { "video/integer_scaling": "false" } },
+        { "label": "On", "set": { "video/integer_scaling": "true" } }
+      ],
+      "defaults": { "video/integer_scaling": "false" }
+    },
+    {
+      "id": "crt", "label": "CRT effect", "group": "Video",
+      "choices": [
+        { "label": "Off", "set": { "video/crt": "false" } },
+        { "label": "On", "set": { "video/crt": "true" } }
+      ],
+      "defaults": { "video/crt": "false" }
+    },
+    {
+      "id": "graphics_api", "label": "Graphics API", "group": "Video",
+      "choices": [
+        { "label": "Auto", "set": { "video/graphics_api": "\"auto\"" } },
+        { "label": "Vulkan", "set": { "video/graphics_api": "\"vulkan\"" } },
+        { "label": "OpenGL", "set": { "video/graphics_api": "\"opengl\"" } }
+      ],
+      "defaults": { "video/graphics_api": "\"auto\"" }
+    },
+    {
+      "id": "volume", "label": "Master volume (%)", "group": "Audio",
+      "slider": { "key": "audio/volume", "min": 0, "max": 100, "step": 10, "format": "%.0f" },
+      "defaults": { "audio/volume": "100" }
+    },
+    {
+      "id": "movement", "label": "Movement", "group": "Controls",
+      "choices": [
+        { "label": "Tank", "set": { "input/movement": "\"tank\"" } },
+        { "label": "Modern", "set": { "input/movement": "\"modern\"" } }
+      ],
+      "defaults": { "input/movement": "\"tank\"" }
+    },
+    {
+      "id": "quick_turn", "label": "Quick turn", "group": "Controls",
+      "choices": [
+        { "label": "Off", "set": { "input/quick_turn": "false" } },
+        { "label": "On", "set": { "input/quick_turn": "true" } }
+      ],
+      "defaults": { "input/quick_turn": "true" }
+    },
+    {
+      "id": "vibration", "label": "Vibration", "group": "Controls",
+      "choices": [
+        { "label": "Off", "set": { "input/vibration": "false" } },
+        { "label": "On", "set": { "input/vibration": "true" } }
+      ],
+      "defaults": { "input/vibration": "true" }
+    },
+    {
+      "id": "fast_camera_changes", "label": "Fast camera changes", "group": "Gameplay",
+      "choices": [
+        { "label": "Off", "set": { "gameplay/fast_camera_changes": "false" } },
+        { "label": "On", "set": { "gameplay/fast_camera_changes": "true" } }
+      ],
+      "defaults": { "gameplay/fast_camera_changes": "true" }
+    },
+    {
+      "id": "fast_doors", "label": "Fast doors", "group": "Gameplay",
+      "choices": [
+        { "label": "Off", "set": { "gameplay/fast_doors": "false" } },
+        { "label": "On", "set": { "gameplay/fast_doors": "true" } }
+      ],
+      "defaults": { "gameplay/fast_doors": "true" }
+    },
+    {
+      "id": "skip_intro", "label": "Skip intro", "group": "Gameplay",
+      "choices": [
+        { "label": "Off", "set": { "gameplay/skip_intro": "false" } },
+        { "label": "On", "set": { "gameplay/skip_intro": "true" } }
+      ],
+      "defaults": { "gameplay/skip_intro": "false" }
+    },
+    {
+      "id": "instant_text", "label": "Instant text", "group": "Gameplay",
+      "choices": [
+        { "label": "Off", "set": { "gameplay/instant_text": "false" } },
+        { "label": "On", "set": { "gameplay/instant_text": "true" } }
+      ],
+      "defaults": { "gameplay/instant_text": "false" }
+    },
+    {
+      "id": "discord", "label": "Discord Rich Presence", "group": "General",
+      "choices": [
+        { "label": "Off", "set": { "general/discord": "false" } },
+        { "label": "On", "set": { "general/discord": "true" } }
+      ],
+      "defaults": { "general/discord": "true" }
+    }
+  ]
+}
