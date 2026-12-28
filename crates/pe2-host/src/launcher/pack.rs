@@ -126,9 +126,12 @@ impl Launcher {
         self.start_install(ctx, Operation::Install);
     }
 
-    pub(super) fn finish_offer(&self, ctx: &egui::Context) {
-        self.continue_game.store(true, std::sync::atomic::Ordering::SeqCst);
-        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    pub(super) fn finish_offer(&mut self, ctx: &egui::Context) {
+        if super::needs_sign_in() {
+            self.go(super::Screen::SignIn);
+        } else {
+            self.finish_startup(ctx, 0);
+        }
     }
 
     /// Direct starts have no launcher menu to go back to. Continue only on

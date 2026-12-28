@@ -25,12 +25,13 @@ mod cover;
 mod drag;
 mod pack;
 mod ra_ui;
+pub(crate) use ra_ui::needs_sign_in;
 use pack::PackProgress;
 use cover::Art;
 
 use crate::controls::{BUTTONS, RESERVED_KEYS, key_code, key_label, pad_button, pad_label};
 use crate::runtime::memcard;
-use crate::recomplauncher::PackPrompt;
+use crate::recomplauncher::StartupPrompt;
 
 /// The template of a new pe2.toml: the documented example.
 const EXAMPLE: &str = include_str!("../../../pe2.example.toml");
@@ -698,6 +699,7 @@ enum Screen {
     Setup(u8),
     PackUpdate,
     PackOffer,
+    SignIn,
     Settings,
     Controls,
 }
@@ -705,7 +707,7 @@ enum Screen {
 type InstallJob = Arc<std::sync::Mutex<Option<Result<String, String>>>>;
 
 struct Launcher {
-    continue_game: Arc<AtomicBool>,
+    startup_result: Arc<std::sync::atomic::AtomicU8>,
     drag_window: Option<isize>,
     file: PathBuf,
     doc: toml_edit::DocumentMut,
@@ -788,8 +790,8 @@ impl Launcher {
         art: Option<Art>,
         icons: bool,
         discs: Option<[PathBuf; 2]>,
-        prompt: Option<PackPrompt>,
-        continue_game: Arc<AtomicBool>,
+        prompt: Option<StartupPrompt>,
+        startup_result: Arc<std::sync::atomic::AtomicU8>,
     ) -> Launcher {
         let file = crate::config::file_path();
         let doc = std::fs::read_to_string(&file)
@@ -801,12 +803,13 @@ impl Launcher {
             saved.discs = discs.map(|path| path.to_string_lossy().into_owned());
         }
         let offering = prompt.is_some();
+        let sign_in = matches!(prompt, Some(StartupPrompt::SignIn));
         let pack_update = match prompt {
-            Some(PackPrompt::Update(release)) => Some(release),
+            Some(StartupPrompt::Update(release)) => Some(release),
             _ => None,
         };
         let mut launcher = Launcher {
-            continue_game,
+            startup_result,
             drag_window: None,
             file,
             doc,
@@ -851,7 +854,9 @@ impl Launcher {
             install_status: None,
         };
         launcher.recheck();
-        launcher.screen = if offering {
+        launcher.screen = if sign_in {
+            Screen::SignIn
+        } else if offering {
             Screen::PackOffer
         } else {
             start_screen(launcher.saved_disc_ready, launcher.both_discs_ready(), launcher.pack_ready())
@@ -1981,11 +1986,15 @@ impl eframe::App for Launcher {
         if self.install_job.is_some() && ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
-        if self.screen == Screen::PackOffer && self.install_job.is_none() && self.nav.contains(&Nav::Back) {
-            self.finish_offer(&ctx);
-            return;
-        }
         if self.screen != Screen::Main && self.capture.is_none() && self.install_job.is_none() && self.nav.contains(&Nav::Back) {
+            if self.screen == Screen::PackOffer {
+                self.finish_offer(&ctx);
+                return;
+            }
+            if self.screen == Screen::SignIn {
+                self.finish_startup(&ctx, crate::recomplauncher::WITHOUT_TRACKING);
+                return;
+            }
             self.edit = self.saved.clone();
             self.recheck();
             self.message = None;
@@ -2025,6 +2034,7 @@ impl eframe::App for Launcher {
                             Screen::Setup(step) => self.setup_screen(ui, step),
                             Screen::PackUpdate => self.update_screen(ui),
                             Screen::PackOffer => self.offer_screen(ui),
+                            Screen::SignIn => self.sign_in_screen(ui),
                             Screen::Settings => self.settings_screen(ui),
                             Screen::Controls => self.controls_screen(ui),
                         }
@@ -2232,10 +2242,10 @@ fn set_style(ctx: &egui::Context) {
 }
 
 /// Runs the launcher until it is closed.
-pub fn run(discs: Option<[PathBuf; 2]>, prompt: Option<PackPrompt>) -> ExitCode {
+pub fn run(discs: Option<[PathBuf; 2]>, prompt: Option<StartupPrompt>) -> ExitCode {
     let offering = prompt.is_some();
-    let play = Arc::new(AtomicBool::new(false));
-    let continue_game = play.clone();
+    let result = Arc::new(std::sync::atomic::AtomicU8::new(crate::recomplauncher::CANCELLED));
+    let startup_result = result.clone();
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(crate::TITLE)
         .with_inner_size(WINDOW)
@@ -2251,10 +2261,10 @@ pub fn run(discs: Option<[PathBuf; 2]>, prompt: Option<PackPrompt>) -> ExitCode 
     let creator = Box::new(move |cc: &eframe::CreationContext<'_>| {
         let (icons, _) = add_fonts(&cc.egui_ctx, false);
         set_style(&cc.egui_ctx);
-        Ok(Box::new(Launcher::new(Art::load(&cc.egui_ctx), icons, discs, prompt, continue_game)) as Box<dyn eframe::App>)
+        Ok(Box::new(Launcher::new(Art::load(&cc.egui_ctx), icons, discs, prompt, startup_result)) as Box<dyn eframe::App>)
     });
     match eframe::run_native(crate::TITLE, options, creator) {
-        Ok(()) if offering && !play.load(Ordering::SeqCst) => ExitCode::from(crate::recomplauncher::CANCELLED),
+        Ok(()) if offering => ExitCode::from(result.load(Ordering::SeqCst)),
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("pe2: launcher: {e}");
@@ -2279,7 +2289,7 @@ mod tests {
     /// launcher shows.
     #[test]
     fn translations_are_the_launchers_texts() {
-        let source = concat!(include_str!("launcher.rs"), include_str!("launcher/pack.rs"));
+        let source = concat!(include_str!("launcher.rs"), include_str!("launcher/pack.rs"), include_str!("launcher/ra_ui.rs"));
         let all = translations();
         let fr = &all[Lang::Fr.index()];
         assert!(!fr.is_empty());

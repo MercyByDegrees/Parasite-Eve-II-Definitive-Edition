@@ -82,7 +82,7 @@ pub struct Cheats {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Mods {
-    /// Use the mods in the data folder's mods/ (default on).
+    /// Legacy switch for HD Pack artwork (default on).
     pub enabled: Option<bool>,
 }
 

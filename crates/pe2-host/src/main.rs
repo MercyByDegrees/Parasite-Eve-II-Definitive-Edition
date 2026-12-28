@@ -542,7 +542,8 @@ fn main() -> ExitCode {
         }
     }
     // Check only after validating the discs and card, before mounting artwork.
-    if direct && !tests && !recomplauncher::continue_startup() {
+    let start = if direct && !tests { recomplauncher::startup() } else { recomplauncher::Start::Play };
+    if matches!(start, recomplauncher::Start::Cancel) {
         logfile::drain();
         return ExitCode::SUCCESS;
     }
@@ -610,7 +611,7 @@ fn main() -> ExitCode {
     discord::start();
     // Show the Divergent Evolution splash before the publisher intro.
     splash::wait();
-    if !unattended {
+    if !unattended && matches!(start, recomplauncher::Start::Play) {
         ra::start(&images);
     }
 

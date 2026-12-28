@@ -87,7 +87,7 @@ fn index() -> &'static HashMap<u8, (PathBuf, TrackSettings)> {
         }
         // Lowest priority first, so the highest overwrites it.
         for m in super::installed().into_iter().filter(|m| m.enabled).rev() {
-            let settings: MusicFile = std::fs::read_to_string(m.dir.join("music.toml"))
+            let settings: MusicFile = crate::pack_store::text(m.dir.join("music.toml"))
                 .ok()
                 .and_then(|t| {
                     toml::from_str(&t)
@@ -95,9 +95,7 @@ fn index() -> &'static HashMap<u8, (PathBuf, TrackSettings)> {
                         .ok()
                 })
                 .unwrap_or_default();
-            let Ok(entries) = std::fs::read_dir(m.dir.join("music")) else { continue };
-            for e in entries.flatten() {
-                let path = e.path();
+            for path in crate::pack_store::files(&m.dir.join("music")).unwrap_or_default() {
                 let ext = path.extension().and_then(|x| x.to_str()).map(str::to_ascii_lowercase);
                 if !matches!(ext.as_deref(), Some("ogg" | "flac" | "wav")) {
                     continue;
@@ -125,7 +123,7 @@ fn decode(path: &Path) -> Result<Decoded, String> {
     let ext = path.extension().and_then(|x| x.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
     let (interleaved, channels, rate, tags) = match ext.as_str() {
         "ogg" => {
-            let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+            let file = crate::pack_store::open(path).map_err(|e| e.to_string())?;
             let mut ogg =
                 lewton::inside_ogg::OggStreamReader::new(std::io::BufReader::new(file)).map_err(|e| e.to_string())?;
             let (channels, rate) = (ogg.ident_hdr.audio_channels as usize, ogg.ident_hdr.audio_sample_rate);
@@ -145,7 +143,8 @@ fn decode(path: &Path) -> Result<Decoded, String> {
             (all, channels, rate, tags)
         }
         "flac" => {
-            let mut flac = claxon::FlacReader::open(path).map_err(|e| e.to_string())?;
+            let file = crate::pack_store::open(path).map_err(|e| e.to_string())?;
+            let mut flac = claxon::FlacReader::new(std::io::BufReader::new(file)).map_err(|e| e.to_string())?;
             let info = flac.streaminfo();
             let shift = info.bits_per_sample as i32 - 16;
             let all: Result<Vec<i32>, _> =
@@ -153,7 +152,8 @@ fn decode(path: &Path) -> Result<Decoded, String> {
             (all.map_err(|e| e.to_string())?, info.channels as usize, info.sample_rate, None)
         }
         _ => {
-            let mut wav = hound::WavReader::open(path).map_err(|e| e.to_string())?;
+            let file = crate::pack_store::open(path).map_err(|e| e.to_string())?;
+            let mut wav = hound::WavReader::new(std::io::BufReader::new(file)).map_err(|e| e.to_string())?;
             let spec = wav.spec();
             let all: Vec<i32> = match spec.sample_format {
                 hound::SampleFormat::Float => {

@@ -93,16 +93,16 @@ fn mod_font() -> Option<(FontVec, Settings)> {
         .into_iter()
         .filter(|m| m.enabled)
         .map(|m| m.dir.join("fonts"))
-        .find(|d| d.join("captions.ttf").is_file() || d.join("captions.otf").is_file())?;
-    let path = ["captions.ttf", "captions.otf"].iter().map(|n| dir.join(n)).find(|p| p.is_file())?;
-    let settings: Settings = match std::fs::read_to_string(dir.join("captions.toml")) {
+        .find(|d| crate::pack_store::is_file(&d.join("captions.ttf")) || crate::pack_store::is_file(&d.join("captions.otf")))?;
+    let path = ["captions.ttf", "captions.otf"].iter().map(|n| dir.join(n)).find(|p| crate::pack_store::is_file(p))?;
+    let settings: Settings = match crate::pack_store::text(dir.join("captions.toml")) {
         Ok(t) => toml::from_str(&t).unwrap_or_else(|e| {
             eprintln!("pe2: mods: {}: {e}", dir.join("captions.toml").display());
             Settings::default()
         }),
         Err(_) => Settings::default(),
     };
-    match std::fs::read(&path)
+    match crate::pack_store::read(&path)
         .map_err(|e| e.to_string())
         .and_then(|b| FontVec::try_from_vec(b).map_err(|e| e.to_string()))
     {

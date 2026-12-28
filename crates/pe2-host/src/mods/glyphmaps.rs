@@ -209,7 +209,7 @@ struct GlyphFile {
 pub fn from_mods(catalog: &Catalog) -> Vec<Map> {
     let mut maps: std::collections::HashMap<u64, Map> = std::collections::HashMap::new();
     for (path, _) in super::mod_files("glyphs", ".toml") {
-        let parsed = std::fs::read_to_string(&path)
+        let parsed = crate::pack_store::text(&path)
             .map_err(|e| e.to_string())
             .and_then(|t| toml::from_str::<MapFile>(&t).map_err(|e| e.to_string()));
         let file = match parsed {

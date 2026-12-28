@@ -53,6 +53,10 @@ Enable **RetroAchievements** in Settings, sign in and choose **Save** to track a
 
 The launcher stores your login token in Windows Credential Manager. Signing out removes the saved login. You can play without a RetroAchievements account.
 
+In RecompLauncher, enable **Game Settings → General → RetroAchievements (Casual)**. This setting starts off for each new installation. PE2DE reuses your saved sign-in under the same Windows account on this PC. If you have no saved login, direct play lets you sign in or choose **Play without tracking** for that session. To change accounts, set **On Play** to **PE2DE launcher & HD Pack**, press **Play**, then open **Settings → General**.
+
+The in-game Casual notice confirms the connection. RecompLauncher's **Achievements** tab tracks its own Recomp Achievements service and does not display RetroAchievements progress.
+
 ### Discord Rich Presence
 
 Friends can see where Aya is, how long you’ve been playing, and whether you’re on Normal, Replay, Bounty, Scavenger or Nightmare. The card shows the current room where available, plus current and maximum HP and MP.

@@ -204,17 +204,19 @@ fn mounted() -> Option<&'static Mount> {
     })
     .as_ref()
 }
-fn lookup(path: &Path) -> Option<(&'static Mount, &Path)> {
-    let m = mounted()?;
+// These paths are a virtual namespace inside the HD Pack. Even when the
+// player skips the pack, never resolve them against loose files on disk.
+fn pack_path(path: &Path) -> Option<&Path> {
     let rel = path.strip_prefix(crate::paths::user_dir()).ok()?;
     match rel.iter().next()?.to_str()? {
         "mods" | "cast" | "weapons" | "maps" | "ui" | "models" | "effects" | "launcher" | "aya.png"
-        | "aya-outfit.png" | "m4a1.png" => Some((m, rel)),
+        | "aya-outfit.png" | "m4a1.png" => Some(rel),
         _ => None,
     }
 }
 pub fn files(dir: &Path) -> Option<Vec<PathBuf>> {
-    let (m, rel) = lookup(dir)?;
+    let rel = pack_path(dir)?;
+    let Some(m) = mounted() else { return Some(Vec::new()) };
     let root = crate::paths::user_dir();
     Some(
         m.entries
@@ -225,33 +227,22 @@ pub fn files(dir: &Path) -> Option<Vec<PathBuf>> {
     )
 }
 pub fn modules() -> Vec<PathBuf> {
-    let dir = crate::mods::mods_dir();
-    if let Some(paths) = files(&dir) {
-        return paths
-            .into_iter()
-            .filter(|p| p.ends_with("mod.toml"))
-            .map(|mut p| {
-                p.pop();
-                p
-            })
-            .collect();
-    }
-    std::fs::read_dir(dir)
+    files(&crate::mods::mods_dir())
+        .unwrap_or_default()
         .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.path().is_dir() && !e.file_name().to_string_lossy().starts_with('.'))
-        .map(|e| e.path())
+        .filter(|p| p.ends_with("mod.toml"))
+        .filter_map(|p| p.parent().map(Path::to_owned))
         .collect()
 }
 pub fn is_file(path: &Path) -> bool {
-    lookup(path).map_or_else(|| path.is_file(), |(m, rel)| m.entries.contains_key(rel))
+    let Some(rel) = pack_path(path) else { return path.is_file() };
+    mounted().is_some_and(|m| m.entries.contains_key(rel))
 }
 pub fn is_dir(path: &Path) -> bool {
-    lookup(path).map_or_else(
-        || path.is_dir(),
-        |(m, rel)| m.entries.range(rel.to_path_buf()..).next().is_some_and(|(p, _)| p.starts_with(rel) && p != rel),
-    )
+    let Some(rel) = pack_path(path) else { return path.is_dir() };
+    mounted().is_some_and(|m| {
+        m.entries.range(rel.to_path_buf()..).next().is_some_and(|(p, _)| p.starts_with(rel) && p != rel)
+    })
 }
 pub struct Reader {
     file: Shared,
@@ -266,7 +257,8 @@ impl Reader {
 }
 pub fn open(path: impl AsRef<Path>) -> io::Result<Reader> {
     let path = path.as_ref();
-    let (file, base, len) = if let Some((m, rel)) = lookup(path) {
+    let (file, base, len) = if let Some(rel) = pack_path(path) {
+        let m = mounted().ok_or(io::ErrorKind::NotFound)?;
         let &(base, len) = m.entries.get(rel).ok_or(io::ErrorKind::NotFound)?;
         (m.file.clone(), base, len)
     } else {

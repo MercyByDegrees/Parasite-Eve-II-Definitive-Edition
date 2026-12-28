@@ -8,10 +8,17 @@ pub fn managed() -> bool {
 
 pub const PACK_CHECK: &str = "--pe2de-pack-check";
 pub const CANCELLED: u8 = 2;
+pub const WITHOUT_TRACKING: u8 = 3;
+
+pub enum Start {
+    Play,
+    WithoutTracking,
+    Cancel,
+}
 
 /// The launcher and game each need a winit event loop. Keep the game in the
 /// original process RecompLauncher tracks. Only the helper opens a prompt.
-pub fn continue_startup() -> bool {
+pub fn startup() -> Start {
     use std::os::windows::process::CommandExt;
     let result = std::env::current_exe().and_then(|exe| {
         std::process::Command::new(exe)
@@ -21,18 +28,20 @@ pub fn continue_startup() -> bool {
             .status()
     });
     match result {
-        Ok(status) if status.code() == Some(CANCELLED.into()) => false,
-        Ok(status) if status.success() => true,
+        Ok(status) if status.code() == Some(CANCELLED.into()) => Start::Cancel,
+        Ok(status) if status.code() == Some(WITHOUT_TRACKING.into()) => Start::WithoutTracking,
+        Ok(status) if status.success() => Start::Play,
         other => {
-            eprintln!("pe2: optional HD Pack check unavailable ({other:?}), continuing");
-            true
+            eprintln!("pe2: startup prompts unavailable ({other:?}), continuing");
+            Start::Play
         }
     }
 }
 
-pub enum PackPrompt {
+pub enum StartupPrompt {
     Install,
     Update(crate::pack_store::Release),
+    SignIn,
 }
 
 /// Never hold up an installed game for a slow or unreachable catalog.
@@ -40,19 +49,18 @@ fn offer(
     installed: bool,
     check: impl FnOnce() -> Option<std::sync::mpsc::Receiver<crate::pack_store::Release>>,
     timeout: std::time::Duration,
-) -> Option<PackPrompt> {
+) -> Option<StartupPrompt> {
     if !installed {
-        return Some(PackPrompt::Install);
+        return Some(StartupPrompt::Install);
     }
-    check()?.recv_timeout(timeout).ok().map(PackPrompt::Update)
+    check()?.recv_timeout(timeout).ok().map(StartupPrompt::Update)
 }
 
 pub fn pack_check(discs: [PathBuf; 2]) -> std::process::ExitCode {
     use crate::pack_store;
-    let Some(prompt) = offer(pack_store::installed(), pack_store::check_installed, std::time::Duration::from_secs(3))
-    else {
-        return std::process::ExitCode::SUCCESS;
-    };
+    let prompt = offer(pack_store::installed(), pack_store::check_installed, std::time::Duration::from_secs(3))
+        .or_else(|| crate::launcher::needs_sign_in().then_some(StartupPrompt::SignIn));
+    let Some(prompt) = prompt else { return std::process::ExitCode::SUCCESS };
     let result = crate::launcher::run(Some(discs), Some(prompt));
     crate::dualsense::rumble::shutdown();
     result
@@ -111,7 +119,7 @@ mod tests {
     #[test]
     fn artwork_is_optional_and_a_slow_or_empty_check_never_prompts() {
         use std::time::Duration;
-        assert!(matches!(offer(false, || panic!("first run should be local"), Duration::ZERO), Some(PackPrompt::Install)));
+        assert!(matches!(offer(false, || panic!("first run should be local"), Duration::ZERO), Some(StartupPrompt::Install)));
         assert!(offer(true, || None, Duration::ZERO).is_none());
         let (_tx, rx) = std::sync::mpsc::channel();
         assert!(offer(true, || Some(rx), Duration::ZERO).is_none());
@@ -166,6 +174,43 @@ mod tests {
         std::fs::remove_file(custom).unwrap();
         std::fs::remove_dir(home.join("memcards")).unwrap();
         std::fs::remove_dir(home).unwrap();
+    }
+
+    #[test]
+    fn managed_settings_and_loose_assets() {
+        const CHILD: &str = "PE2_TEST_MANAGED_PROFILE";
+        if let Ok(enabled) = std::env::var(CHILD) {
+            let home = crate::paths::user_dir();
+            let loose = home.join("mods/loose/mod.toml");
+            assert!(loose.is_file());
+            assert!(!crate::pack_store::is_file(&loose));
+            assert!(!crate::pack_store::is_dir(&home.join("mods")));
+            assert!(crate::pack_store::read(&loose).is_err());
+            assert!(crate::mods::installed().is_empty());
+            assert_eq!(crate::config::get().general.retroachievements, Some(enabled == "true"));
+            assert_eq!(crate::launcher::needs_sign_in(), enabled == "true");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("pe2de-profile-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::create_dir_all(dir.join("mods/loose")).unwrap();
+        std::fs::write(dir.join("mods/loose/mod.toml"), "enabled = true").unwrap();
+        std::fs::create_dir(dir.join("settings")).unwrap();
+        for value in ["true", "false"] {
+            std::fs::write(dir.join("settings/pe2.toml"), format!("[general]\nretroachievements = {value}\n")).unwrap();
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "recomplauncher::tests::managed_settings_and_loose_assets"])
+                .env(CHILD, value)
+                .env("RECOMPLAUNCHER", "1")
+                .env("RECOMPLAUNCHER_DATA", &dir)
+                .env("PE2_MODS", "1")
+                // Exercise the signed-out path without touching the user's credential store.
+                .env("PE2_LAUNCHER_SHOT", "test")
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

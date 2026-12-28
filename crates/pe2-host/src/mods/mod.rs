@@ -1,9 +1,5 @@
-//! Mods: folders of the player's files that change what the game shows
-//! (docs/MODDING.md); what they replace is extracted from the discs
-//! (files.rs, `pe2 --extract`).
-//!
-//! Mods live in `mods/<name>/` in the data folder (paths.rs), each with an
-//! optional `mod.toml` (name, author, version, priority, enabled). Assets
+//! PE2DE uses the upstream module format internally for the signed HD Pack.
+//! Each virtual `mods/<name>/` directory has a `mod.toml` manifest. Assets
 //! are found by the hash of what they replace, so a mod never needs the
 //! game's own files. What they replace is never touched in the console's
 //! VRAM: the game sees its own data, and only the picture changes.
@@ -75,7 +71,7 @@ pub struct Mod {
     pub enabled: bool,
 }
 
-/// The folder mods are installed in.
+/// Virtual root of the pack's artwork modules.
 pub fn mods_dir() -> PathBuf {
     crate::paths::user_dir().join("mods")
 }
@@ -200,8 +196,7 @@ pub fn start(discs: &[PathBuf]) {
     });
 }
 
-/// Mods are on with [mods] enabled, the default (PE2_MODS=1 or 0 says
-/// instead). Read once (asked each vertical blank and file read).
+/// Legacy switches control pack rendering only. They never enable loose mods.
 pub(crate) fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {

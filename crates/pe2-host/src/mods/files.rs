@@ -264,25 +264,16 @@ fn replacements() -> HashMap<String, Replacement> {
     }
     for m in super::installed().into_iter().filter(|m| m.enabled).rev() {
         let root = m.dir.join("files");
-        let mut stack = vec![root.clone()];
-        while let Some(dir) = stack.pop() {
-            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
-            for e in entries.flatten() {
-                let path = e.path();
-                if path.is_dir() {
-                    stack.push(path);
-                    continue;
-                }
-                let Ok(rel) = path.strip_prefix(&root) else { continue };
-                let rel = rel.to_string_lossy().replace('\\', "/");
-                let Some((stem, ext)) = rel.rsplit_once('.') else { continue };
-                if ext.eq_ignore_ascii_case("bin") && stem.rsplit('/').next().is_some_and(|n| n.starts_with("file")) {
-                    out.entry(stem.to_string()).or_default().whole = Some(path);
-                } else if let Some((file, index)) = stem.rsplit_once('/')
-                    && let Ok(index) = index.parse::<usize>()
-                {
-                    out.entry(file.to_string()).or_default().chunks.insert(index, ChunkSource::File(path));
-                }
+        for path in crate::pack_store::files(&root).unwrap_or_default() {
+            let Ok(rel) = path.strip_prefix(&root) else { continue };
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            let Some((stem, ext)) = rel.rsplit_once('.') else { continue };
+            if ext.eq_ignore_ascii_case("bin") && stem.rsplit('/').next().is_some_and(|n| n.starts_with("file")) {
+                out.entry(stem.to_string()).or_default().whole = Some(path);
+            } else if let Some((file, index)) = stem.rsplit_once('/')
+                && let Ok(index) = index.parse::<usize>()
+            {
+                out.entry(file.to_string()).or_default().chunks.insert(index, ChunkSource::File(path));
             }
         }
     }
@@ -354,7 +345,7 @@ pub fn overrides(disc: &mut dyn Disc, number: usize) -> (Overrides, Starts) {
         let Some(r) = wanted.get(&f.key) else { continue };
         found.insert(f.key.as_str());
         let bytes = if let Some(path) = &r.whole {
-            match std::fs::read(path) {
+            match crate::pack_store::read(path) {
                 Ok(mut b) => {
                     b.resize(b.len().div_ceil(SECTOR) * SECTOR, 0);
                     b
@@ -373,7 +364,7 @@ pub fn overrides(disc: &mut dyn Disc, number: usize) -> (Overrides, Starts) {
                 };
                 match source {
                     ChunkSource::Made(b) => chunk.payload = b.clone(),
-                    ChunkSource::File(path) => match std::fs::read(path) {
+                    ChunkSource::File(path) => match crate::pack_store::read(path) {
                         Ok(b) => chunk.payload = b,
                         Err(e) => eprintln!("pe2: mods: {}: {e}", path.display()),
                     },

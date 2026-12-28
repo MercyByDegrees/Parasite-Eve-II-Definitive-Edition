@@ -129,3 +129,5 @@
 "Play with original graphics" = "使用原版画面游玩"
 "Update and play" = "更新并开始游戏"
 "Download HD Pack and play" = "下载高清包并开始游戏"
+"Sign in to start tracking. Windows Credential Manager stores your username and token on this PC." = "登录后即可追踪成就。Windows 凭据管理器会在此电脑上保存你的用户名和令牌。"
+"Play without tracking" = "本次不追踪成就"

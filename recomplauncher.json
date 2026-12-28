@@ -35,12 +35,8 @@
   "saves": ["{data}/memcards"],
   "folders": {
     "saves": [{ "path": "{data}/memcards" }],
-    "logs": [{ "path": "{data}/logs" }],
-    "mods": [{ "path": "{data}/mods" }]
+    "logs": [{ "path": "{data}/logs" }]
   },
-  "actions": [
-    { "id": "mods", "label": "Open Mods Folder", "open": "mods" }
-  ],
   "exit_codes": {
     "20": "Choose both US discs in Easy Setup. Check the disc order and keep each .cue beside its .bin tracks.",
     "21": "Check the Slot 1 card in recompdata/memcards. Use a writable folder and a formatted 128 KB PlayStation card."
@@ -53,6 +49,23 @@
         { "label": "Start game directly", "args": [] },
         { "label": "PE2DE launcher & HD Pack", "args": ["--pe2de-launcher"] }
       ]
+    },
+    {
+      "id": "retroachievements", "label": "RetroAchievements (Casual)", "group": "General",
+      "help": "Uses your PE2DE sign-in on this PC. Direct play prompts you if none is saved. The in-game Casual notice confirms tracking. The Achievements tab is a separate service.",
+      "choices": [
+        { "label": "Off", "set": { "general/retroachievements": "false" } },
+        { "label": "On", "set": { "general/retroachievements": "true" } }
+      ],
+      "defaults": { "general/retroachievements": "false" }
+    },
+    {
+      "id": "discord", "label": "Discord Rich Presence", "group": "General",
+      "choices": [
+        { "label": "Off", "set": { "general/discord": "false" } },
+        { "label": "On", "set": { "general/discord": "true" } }
+      ],
+      "defaults": { "general/discord": "true" }
     },
     {
       "id": "scale", "label": "Internal resolution", "group": "Video",
@@ -212,14 +225,6 @@
         { "label": "On", "set": { "gameplay/instant_text": "true" } }
       ],
       "defaults": { "gameplay/instant_text": "false" }
-    },
-    {
-      "id": "discord", "label": "Discord Rich Presence", "group": "General",
-      "choices": [
-        { "label": "Off", "set": { "general/discord": "false" } },
-        { "label": "On", "set": { "general/discord": "true" } }
-      ],
-      "defaults": { "general/discord": "true" }
     }
   ]
 }

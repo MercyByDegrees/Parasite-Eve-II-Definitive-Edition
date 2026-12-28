@@ -108,7 +108,7 @@ fn patches() -> &'static [Patch] {
         }
         for m in installed().into_iter().filter(|m| m.enabled).rev() {
             let path = m.dir.join("patches.toml");
-            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let Ok(text) = crate::pack_store::text(&path) else { continue };
             let file: PatchFile = match toml::from_str(&text) {
                 Ok(f) => f,
                 Err(err) => {

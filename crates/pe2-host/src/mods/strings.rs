@@ -162,28 +162,19 @@ fn mod_files() -> Vec<(String, StringsFile)> {
     }
     for m in super::installed().into_iter().filter(|m| m.enabled).rev() {
         let root = m.dir.join("strings");
-        let mut stack = vec![root.clone()];
-        while let Some(dir) = stack.pop() {
-            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
-            for e in entries.flatten() {
-                let path = e.path();
-                if path.is_dir() {
-                    stack.push(path);
-                    continue;
+        for path in crate::pack_store::files(&root).unwrap_or_default() {
+            if path.extension().is_none_or(|x| x != "toml") {
+                continue;
+            }
+            match crate::pack_store::text(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|t| toml::from_str::<StringsFile>(&t).map_err(|e| e.to_string()))
+            {
+                Ok(f) => {
+                    let rel = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+                    out.push((rel, f));
                 }
-                if path.extension().is_none_or(|x| x != "toml") {
-                    continue;
-                }
-                match std::fs::read_to_string(&path)
-                    .map_err(|e| e.to_string())
-                    .and_then(|t| toml::from_str::<StringsFile>(&t).map_err(|e| e.to_string()))
-                {
-                    Ok(f) => {
-                        let rel = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
-                        out.push((rel, f));
-                    }
-                    Err(err) => eprintln!("pe2: mods: {}: {err}", path.display()),
-                }
+                Err(err) => eprintln!("pe2: mods: {}: {err}", path.display()),
             }
         }
     }

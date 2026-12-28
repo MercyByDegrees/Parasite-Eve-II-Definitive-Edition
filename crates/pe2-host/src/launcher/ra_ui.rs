@@ -123,7 +123,13 @@ impl Account {
         }
         match &self.status {
             Status::Unchecked => {}
-            Status::SignedOut => self.form(ui, focus, lang),
+            Status::SignedOut => {
+                self.form(ui, focus, lang);
+                ui.weak(lang.t(
+                    "Windows Credential Manager saves your username and token on this PC. Choose Save to enable Casual mode.",
+                    "Entrar salva usuário e token no Gerenciador de Credenciais do Windows neste PC. Salvar ativa o modo Casual.",
+                ));
+            }
             Status::Pending(_) => {
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -204,10 +210,55 @@ impl Account {
                 self.sign_in();
             }
         });
-        ui.weak(lang.t(
-            "Windows Credential Manager saves your username and token on this PC. Choose Save to enable Casual mode.",
-            "Entrar salva usuário e token no Gerenciador de Credenciais do Windows neste PC. Salvar ativa o modo Casual.",
+    }
+}
+
+pub(crate) fn needs_sign_in() -> bool {
+    if crate::config::get().general.retroachievements != Some(true) {
+        return false;
+    }
+    let mut account = Account::default();
+    account.load();
+    matches!(account.status, Status::SignedOut)
+}
+
+impl super::Launcher {
+    pub(super) fn finish_startup(&self, ctx: &egui::Context, code: u8) {
+        self.startup_result.store(code, std::sync::atomic::Ordering::SeqCst);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    pub(super) fn sign_in_screen(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang();
+        ui.heading("RetroAchievements");
+        ui.colored_label(accent(ui), lang.t("Casual · Saves achievements to your account", "Casual · Salva conquistas na sua conta"));
+        ui.add_space(14.);
+        ui.label(lang.t(
+            "Sign in to start tracking. Windows Credential Manager stores your username and token on this PC.",
+            "Entre para registrar conquistas. O Gerenciador de Credenciais do Windows salva seu usuário e token neste PC.",
         ));
+        ui.add_space(18.);
+        if self.ra_account.signing_in() {
+            ui.spinner();
+            ui.label(lang.t("Signing in…", "Entrando…"));
+        } else {
+            self.ra_account.form(ui, &mut self.focus, lang);
+            if let Some(message) = self.ra_account.error {
+                ui.colored_label(ui.visuals().error_fg_color, message);
+            }
+        }
+        ui.add_space(20.);
+        if self.focus.button(ui, lang.t("Play without tracking", "Jogar sem registrar conquistas"), true) {
+            self.finish_startup(ui.ctx(), crate::recomplauncher::WITHOUT_TRACKING);
+            return;
+        }
+        // A cancelled or closed prompt must never save a late login response.
+        if !ui.input(|i| i.viewport().close_requested()) {
+            self.ra_account.poll();
+            if matches!(self.ra_account.status, Status::SignedIn(_)) {
+                self.finish_startup(ui.ctx(), 0);
+            }
+        }
     }
 }
 

@@ -105,7 +105,7 @@ fn captions() -> &'static HashMap<Vec<u8>, Shown> {
         }
         for m in installed().into_iter().filter(|m| m.enabled).rev() {
             let path = m.dir.join(FILE);
-            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let Ok(text) = crate::pack_store::text(&path) else { continue };
             let file = match toml::from_str::<CaptionFile>(&text) {
                 Ok(f) => f,
                 Err(e) => {

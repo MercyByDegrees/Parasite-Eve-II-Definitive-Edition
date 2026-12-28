@@ -53,38 +53,29 @@ fn translations() -> &'static Translations {
         }
         // Lowest priority first, so the highest overwrites it.
         for m in super::installed().into_iter().filter(|m| m.enabled).rev() {
-            let mut stack = vec![m.dir.join("text")];
-            while let Some(dir) = stack.pop() {
-                let Ok(entries) = std::fs::read_dir(&dir) else { continue };
-                for e in entries.flatten() {
-                    let path = e.path();
-                    if path.is_dir() {
-                        stack.push(path);
+            for path in crate::pack_store::files(&m.dir.join("text")).unwrap_or_default() {
+                // The speakers' names are labels.rs's.
+                let names = path.file_name().is_some_and(|n| n.eq_ignore_ascii_case(super::labels::FILE));
+                if names || !path.extension().is_some_and(|x| x.eq_ignore_ascii_case("toml")) {
+                    continue;
+                }
+                let file = crate::pack_store::text(&path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|t| toml::from_str::<TextFile>(&t).map_err(|e| e.to_string()));
+                let file = match file {
+                    Ok(f) => f,
+                    Err(e) => {
+                        eprintln!("pe2: mods: {}: {e}", path.display());
                         continue;
                     }
-                    // The speakers' names are labels.rs's.
-                    let names = path.file_name().is_some_and(|n| n.eq_ignore_ascii_case(super::labels::FILE));
-                    if names || !path.extension().is_some_and(|x| x.eq_ignore_ascii_case("toml")) {
-                        continue;
-                    }
-                    let file = std::fs::read_to_string(&path)
-                        .map_err(|e| e.to_string())
-                        .and_then(|t| toml::from_str::<TextFile>(&t).map_err(|e| e.to_string()));
-                    let file = match file {
-                        Ok(f) => f,
-                        Err(e) => {
-                            eprintln!("pe2: mods: {}: {e}", path.display());
-                            continue;
-                        }
-                    };
-                    let Ok(hash) = u64::from_str_radix(file.cap.trim(), 16) else {
-                        eprintln!("pe2: mods: {}: cap is not a hash", path.display());
-                        continue;
-                    };
-                    let lines = out.entry(hash).or_default();
-                    for l in file.line.into_iter().filter(|l| !l.text.is_empty()) {
-                        lines.insert(l.record, l.text);
-                    }
+                };
+                let Ok(hash) = u64::from_str_radix(file.cap.trim(), 16) else {
+                    eprintln!("pe2: mods: {}: cap is not a hash", path.display());
+                    continue;
+                };
+                let lines = out.entry(hash).or_default();
+                for l in file.line.into_iter().filter(|l| !l.text.is_empty()) {
+                    lines.insert(l.record, l.text);
                 }
             }
         }

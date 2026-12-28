@@ -47,7 +47,7 @@ fn translations() -> &'static HashMap<String, String> {
         }
         for m in super::installed().into_iter().filter(|m| m.enabled).rev() {
             let path = m.dir.join("text").join(FILE);
-            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let Ok(text) = crate::pack_store::text(&path) else { continue };
             match toml::from_str::<HashMap<String, String>>(&text) {
                 Ok(names) => out.extend(names.into_iter().filter(|(_, t)| !t.is_empty())),
                 Err(e) => eprintln!("pe2: mods: {}: {e}", path.display()),

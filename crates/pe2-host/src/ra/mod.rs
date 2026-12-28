@@ -204,7 +204,7 @@ fn wait_for_set(client: &mut Client, change: bool, earned: &mut u32) -> Result<O
 }
 
 fn run(discs: &[PathBuf]) -> Result<(), String> {
-    let (user, token) = credentials::read()?.ok_or("Sign in under Settings → General to enable tracking.")?;
+    let (user, token) = credentials::read()?.ok_or("Sign in under PE2DE launcher → Settings → General.")?;
     let mut client = Client::new()?;
     let mut disc = DISC.load(Ordering::Acquire);
     let first_hash = identify(discs, disc)?;
