@@ -27,6 +27,8 @@ Aya’s story, the original combat, puzzles and single-player progression guide 
 
 The launcher checks for pack and launcher updates separately. **Update pack** reuses unchanged files from the installed pack when available. It builds a second archive and verifies it before switching versions. Allow enough free space for both archives. **Update launcher** checks the signed download, replaces the executable and license files, and restarts the launcher. Your settings, memory cards and pack stay in place. No account is required.
 
+If you updated through the standalone launcher and later want to import the game into a library, extract the full Windows ZIP into a separate folder. Keep `recomplauncher.json` beside `PE2DE.exe` for library setup. The standalone updater can omit that file for compatibility with older versions.
+
 ## Play through RecompLauncher or Quiver
 
 The same Windows ZIP works standalone and in both libraries. For a local Quiver import, point it at `PE2DE.exe`. Leave **Open the app’s own launcher first** enabled for the Shelter menu. Turn it off for direct play. If Quiver supplies no disc paths, complete PE2DE Setup once with both US discs. Direct play uses that saved pair and returns to Setup if either disc moves. Library launches keep their own data folder and leave executable updates to the library. For a manually added program, update the files yourself.
@@ -47,7 +49,9 @@ For manual verification, repair or other settings, choose **Game Settings → St
 - **Faster doors.** The next room can load while the door sound plays. Both speed options let the PC skip PlayStation-era CPU, disc and image decoding delays during loading. Timed scenes keep their pacing so the action stays in sync with the music, including the Brahman intro.
 - **HD artwork and menus.** The renderer supports replacement backgrounds, foregrounds, character and creature textures, and movies. We’ve also worked on redrawn maps, key item renders, Parasite Energy icons and HUD elements.
 - **Map style.** At internal resolutions above 1×, choose **Redrawn** (default) or **Original (Crisp)** under **Enhancements** to keep the PlayStation map artwork.
-- **Controls and launcher.** The launcher supports DualSense controllers and opens in the Shelter lab. Jade highlights mark the selected tab and the Save button. Source builds without the cover artwork use a text menu.
+- **Controllers.** Controls shows the connected pad by name. With multiple pads, use the arrows to switch from the last one used. Either pad can navigate Shelter. Gameplay uses the selected pad and can switch to another if it disconnects.
+- **In-game settings.** Open **Option** from the title screen or status menu for Video, Audio, Controls, Gameplay and Cheats. Esc opens Option or goes back one level. Choose **Return to Title** during play or **Quit Game** from either menu.
+- **Saving and inventory.** Enable **Save Anywhere** under Cheats to show **Save** in the status menu when saving is safe. Telephone saves still work. Unified Item Boxes, Bigger Inventory, Full Inventory to Box and Stack Items are also under Cheats.
 
 ### RetroAchievements
 
