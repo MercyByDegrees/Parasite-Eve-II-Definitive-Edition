@@ -16,21 +16,80 @@ pub use catalog::{Release, check_installed};
 pub use delivery::{PackCheck, available, download, saved_bytes};
 pub use local::import_zip;
 
-const PACK_DIR: &str = "DefinitiveEdition";
+const PACK_DIR: &str = "DivergentEvolution";
+const LEGACY_DIR: &str = "DefinitiveEdition";
+
+fn regular_directory(path: &Path) -> io::Result<bool> {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+    match path.symlink_metadata() {
+        Ok(m) => Ok(m.is_dir() && m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+// Read-only fallback for direct play, the first frame of an upgrade, or a
+// locked directory. Never follow a junction to another installation.
+fn legacy_dir(home: &Path) -> Option<PathBuf> {
+    let dir = home.join(LEGACY_DIR);
+    regular_directory(&dir).unwrap_or(false).then_some(dir)
+}
+
+/// The launcher calls this after acknowledging startup. No ZIP copy or
+/// recursive deletion. A failed move can be retried on the next launch.
+pub(crate) fn migrate_pack(home: &Path) -> io::Result<()> {
+    use crate::paths::migrate;
+    use std::fs;
+    let old = home.join(LEGACY_DIR);
+    if !regular_directory(&old)? {
+        return Ok(());
+    }
+    let new = home.join(PACK_DIR);
+    let mut entries = fs::read_dir(&old)?.map(|e| e.map(|e| e.file_name())).collect::<io::Result<Vec<_>>>()?;
+    if entries.is_empty() {
+        return fs::remove_dir(old);
+    }
+    if !entries.iter().any(|n| n == "Install" || n.to_string_lossy().starts_with("PE2DE-HD")) {
+        return Ok(());
+    }
+    if !new.try_exists()? {
+        return migrate(&old, &new);
+    }
+    if !regular_directory(&new)? {
+        return Err(io::Error::other("Expected a regular HD Pack directory"));
+    }
+    // A player may already have prepared an Install folder. Check all names
+    // before merging. The move itself also refuses to replace anything.
+    for name in &entries {
+        match new.join(name).symlink_metadata() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+            Ok(_) => return Err(io::Error::new(io::ErrorKind::AlreadyExists, "HD Pack directories overlap")),
+        }
+    }
+    // If interrupted, the old record can still locate the archive in either folder.
+    entries.sort_by_key(|name| name == "PE2DE-HD.active");
+    for name in entries {
+        migrate(&old.join(&name), &new.join(name))?;
+    }
+    fs::remove_dir(old)
+}
 
 /// An optional offline source is kept separate from the verified, mounted ZIP.
 pub fn offline_source_dir(home: &Path) -> PathBuf {
-    home.join(PACK_DIR).join("Install")
+    let dir = home.join(PACK_DIR).join("Install");
+    if !dir.is_dir() && let Some(old) = legacy_dir(home).map(|p| p.join("Install")).filter(|p| p.is_dir()) {
+        return old;
+    }
+    dir
 }
 
 // Reads (including the launcher's first-run check) must never create directories.
 fn ensure_storage(home: &Path) -> Result<(), String> {
-    use std::os::windows::fs::MetadataExt;
-    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
     let dir = home.join(PACK_DIR);
     std::fs::create_dir_all(&dir).map_err(invalid)?;
-    let meta = dir.symlink_metadata().map_err(invalid)?;
-    if !meta.is_dir() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+    if !regular_directory(&dir).map_err(invalid)? {
         return Err(format!("Expected a regular pack directory: {}", dir.display()));
     }
     Ok(())

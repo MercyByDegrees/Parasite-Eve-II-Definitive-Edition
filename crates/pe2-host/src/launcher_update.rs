@@ -243,16 +243,20 @@ fn restart(home: &Path, stage: &Path) -> io::Result<()> {
 // The child acknowledges only after it has drawn the launcher.
 pub fn ready() {
     static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(mark_ready);
-}
-fn mark_ready() {
-    let Some(id) = std::env::var(READY).ok().filter(|s| stage_name(s)) else { return };
-    if let Ok(exe) = std::env::current_exe() {
-        let dir = exe.parent().unwrap().join(DIR).join(id);
-        if regular(&dir).is_ok() {
-            let _ = write_new(&dir.join("ready"), b"ok");
+    ONCE.call_once(|| {
+        // If the upgrade rolls back before its first frame, the old launcher
+        // must still find its pack. Only migrate after startup is acknowledged.
+        if let Some(id) = std::env::var(READY).ok().filter(|s| stage_name(s)) {
+            let Ok(exe) = std::env::current_exe() else { return };
+            let dir = exe.parent().unwrap().join(DIR).join(id);
+            if regular(&dir).is_err() || write_new(&dir.join("ready"), b"ok").is_err() {
+                return;
+            }
         }
-    }
+        if let Err(e) = crate::pack_store::migrate_pack(crate::paths::user_dir()) {
+            eprintln!("HD Pack migration deferred: {e}");
+        }
+    });
 }
 fn stage_name(s: &str) -> bool {
     s.strip_prefix("stage-").is_some_and(|v| v.parse::<u128>().is_ok())

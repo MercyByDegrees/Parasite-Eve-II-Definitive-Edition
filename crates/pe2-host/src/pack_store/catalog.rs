@@ -33,7 +33,16 @@ impl Release {
     // an import source, not proof that first-time setup has run.
     pub(super) fn installed_path(&self, home: &Path) -> PathBuf {
         let dst = self.path(home);
-        if !dst.is_file() && (self.version != Self::baseline().version || home.join(ACTIVE).is_file()) {
+        if dst.is_file() {
+            return dst;
+        }
+        if let Some(dir) = legacy_dir(home) {
+            let previous = dir.join(dst.file_name().unwrap());
+            if previous.is_file() {
+                return previous;
+            }
+        }
+        if self.version != Self::baseline().version || home.join(ACTIVE).is_file() {
             let old = home.join(dst.file_name().unwrap());
             if old.is_file() {
                 return old;
@@ -106,7 +115,8 @@ impl Release {
             file.take(MAX_RECORD + 1).read_to_end(&mut record).ok()?;
             Self::parse(record, key)
         };
-        if let Some(active) = [read(home), read(&home.join(PACK_DIR))]
+        let legacy = legacy_dir(home).and_then(|dir| read(&dir)).filter(|r| r.installed_path(home).is_file());
+        if let Some(active) = [read(home), legacy, read(&home.join(PACK_DIR))]
             .into_iter()
             .flatten()
             .filter(|r| r.version > base.version)
@@ -445,6 +455,79 @@ mod tests {
             [base.size.to_string(), base.sha, base.manifest]
         );
         assert_eq!(include_str!("../pack_chunks.sha256").lines().collect::<Vec<_>>(), base.chunks);
+    }
+
+    #[test]
+    fn shelter_migrates_signed_pack_and_paused_download_once() {
+        let dir = home("shelter-upgrade");
+        let old = dir.join(LEGACY_DIR);
+        let new = dir.join(PACK_DIR);
+        migrate_pack(&dir).unwrap();
+        assert!(!new.exists());
+        fs::create_dir_all(old.join("Install")).unwrap();
+        let (signed, bytes) = fixture("1.10.0");
+        let file = "PE2DE-HD-1.10.0.zip";
+        fs::write(old.join(file), &bytes).unwrap();
+        fs::write(old.join(ACTIVE), &signed).unwrap();
+        fs::write(old.join("PE2DE-HD-2.0.0.part"), b"paused").unwrap();
+        fs::write(old.join("PE2DE-HD-2.0.0.resume"), b"hints").unwrap();
+        fs::write(old.join("Install/source.zip"), b"offline").unwrap();
+        let active = Release::current_with_key(&dir, &key());
+        assert_eq!(active.installed_path(&dir), old.join(file));
+        assert!(!new.exists());
+        migrate_pack(&dir).unwrap();
+        migrate_pack(&dir).unwrap();
+        assert!(!old.exists());
+        assert_eq!(offline_source_dir(&dir), new.join("Install"));
+        assert_eq!(fs::read(new.join("Install/source.zip")).unwrap(), b"offline");
+        assert_eq!(fs::read(new.join("PE2DE-HD-2.0.0.part")).unwrap(), b"paused");
+        assert_eq!(fs::read(new.join("PE2DE-HD-2.0.0.resume")).unwrap(), b"hints");
+        let active = Release::current_with_key(&dir, &key());
+        assert_eq!(active.installed_path(&dir), new.join(file));
+        assert!(Mount::load(&new.join(file), &active).is_ok());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn shelter_merges_without_overwriting_existing_files() {
+        let dir = home("shelter-merge");
+        let old = dir.join(LEGACY_DIR);
+        let new = dir.join(PACK_DIR);
+        fs::create_dir_all(new.join("Install")).unwrap();
+        fs::create_dir(&old).unwrap();
+        fs::write(new.join("Install/local.zip"), b"mine").unwrap();
+        fs::write(old.join("PE2DE-HD-1.1.3.zip"), b"installed").unwrap();
+        fs::write(old.join(ACTIVE), b"original").unwrap();
+        fs::write(new.join(ACTIVE), b"current").unwrap();
+        assert_eq!(migrate_pack(&dir).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(new.join(ACTIVE)).unwrap(), b"current");
+        assert_eq!(fs::read(old.join(ACTIVE)).unwrap(), b"original");
+        assert!(old.join("PE2DE-HD-1.1.3.zip").exists());
+        fs::remove_file(new.join(ACTIVE)).unwrap();
+        migrate_pack(&dir).unwrap();
+        assert!(!old.exists());
+        assert_eq!(fs::read(new.join("Install/local.zip")).unwrap(), b"mine");
+        assert_eq!(fs::read(new.join(ACTIVE)).unwrap(), b"original");
+        assert_eq!(fs::read(new.join("PE2DE-HD-1.1.3.zip")).unwrap(), b"installed");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn shelter_skips_unrelated_directories_and_blocked_destinations() {
+        let dir = home("shelter-blocked");
+        let old = dir.join(LEGACY_DIR);
+        fs::create_dir(&old).unwrap();
+        fs::write(old.join("notes.txt"), b"personal").unwrap();
+        migrate_pack(&dir).unwrap();
+        assert!(old.is_dir());
+        let base = Release::baseline();
+        let zip = old.join(base.path(&dir).file_name().unwrap());
+        fs::write(&zip, b"archive").unwrap();
+        fs::write(dir.join(PACK_DIR), b"blocked").unwrap();
+        assert!(migrate_pack(&dir).is_err());
+        assert_eq!(base.installed_path(&dir), zip);
+        assert_eq!(fs::read(old.join("notes.txt")).unwrap(), b"personal");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

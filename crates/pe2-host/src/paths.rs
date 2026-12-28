@@ -111,7 +111,7 @@ pub fn settings() -> PathBuf {
 
 // Move old portable files only if the destination is still absent. Never
 // replace the player's current settings, even if two launchers race.
-fn migrate(old: &Path, new: &Path) -> std::io::Result<()> {
+pub(crate) fn migrate(old: &Path, new: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
     std::fs::create_dir_all(new.parent().unwrap())?;

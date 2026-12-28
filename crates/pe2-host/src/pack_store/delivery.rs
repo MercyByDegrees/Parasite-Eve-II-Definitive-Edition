@@ -55,7 +55,11 @@ fn partial(dst: &Path, release: &Release) -> PathBuf {
 fn saved_path(home: &Path, release: &Release) -> PathBuf {
     let staged = partial(&release.path(home), release);
     if !staged.exists() {
-        let old = home.join(staged.file_name().unwrap());
+        let name = staged.file_name().unwrap();
+        if let Some(old) = legacy_dir(home).map(|dir| dir.join(name)).filter(|p| p.is_file()) {
+            return old;
+        }
+        let old = home.join(name);
         if old.is_file() {
             return old;
         }
@@ -245,7 +249,12 @@ pub(super) fn transfer(
     let tmp = partial(&dst, release);
     let saved = saved_path(home, release);
     if saved != tmp && open_asset(&saved)?.is_some() {
-        std::fs::rename(&saved, &tmp).map_err(invalid)?;
+        crate::paths::migrate(&saved, &tmp).map_err(invalid)?;
+        // The journal is optional. Ranges are verified again before use.
+        let journal = saved.with_extension("resume");
+        if journal.is_file() {
+            let _ = crate::paths::migrate(&journal, &tmp.with_extension("resume"));
+        }
     }
     let active = Release::current(home);
     let previous = open_asset(&active.installed_path(home))?.map(|(f, _)| f);

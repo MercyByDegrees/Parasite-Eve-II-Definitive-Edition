@@ -19,6 +19,8 @@ Aya’s story, the original combat, puzzles and single-player progression guide 
 
 [Download the Windows launcher](https://github.com/MercyByDegrees/Parasite-Eve-II-Divergent-Evolution/releases/latest/download/PE2DE-windows-x86.zip) or use the [website mirror](https://pe2de.com/). Extract the ZIP into a writable folder, keep the licenses folder beside PE2DE.exe and open PE2DE.exe. Choose your two original US disc images in Setup. The HD Pack is required to play. Select **Download HD Pack** or browse for an existing pack ZIP, then select **Finish** after verification. Interrupted downloads can resume.
 
+**Upgrading from Definitive Edition?** Open the launcher once. It moves your existing HD Pack and paused downloads from `DefinitiveEdition` to `DivergentEvolution` without downloading the pack again. If a file is locked or both folders contain the same filename, the launcher leaves the conflicting files in place. Keep both folders until you have checked your installation.
+
 The launcher checks for pack and launcher updates separately. **Update pack** reuses unchanged files from the installed pack when available. It builds a second archive and verifies it before switching versions. Allow enough free space for both archives. **Update launcher** checks the signed download, replaces the executable and license files, and restarts the launcher. Your settings, memory cards and pack stay in place. No account is required.
 
 ## Enhancements
@@ -124,7 +126,7 @@ The build produces `target/i686-pc-windows-msvc/release/PE2DE.exe`. The snapshot
 
 Keep `PE2DE.exe` and its `licenses` folder together in a writable directory. The launcher keeps preferences in `settings/pe2.toml`, memory cards in `memcards/` and startup logs in `logs/`. Relative paths in the settings file start at the data folder. For a standalone development build, an empty `portable.txt` beside the executable isolates it from existing profiles.
 
-For an offline install, select **Browse for pack ZIP** during setup and choose the intact archive. Setup verifies the ZIP and keeps an installed copy in `DefinitiveEdition`, where the game reads it directly. The original ZIP is left untouched. If you put the source ZIP in `DefinitiveEdition/Install`, the file picker opens there.
+For an offline install, select **Browse for pack ZIP** during setup and choose the intact archive. Setup verifies the ZIP and keeps an installed copy in `DivergentEvolution`, where the game reads it directly. The original ZIP is left untouched. If you put the source ZIP in `DivergentEvolution/Install`, the file picker opens there.
 
 <details>
 <summary><strong>Local artwork and launcher files</strong></summary>
