@@ -207,7 +207,13 @@ static CONFIG: OnceLock<Config> = OnceLock::new();
 
 /// The settings (loaded on first use; defaults when there is no file).
 pub fn get() -> &'static Config {
-    CONFIG.get_or_init(load)
+    CONFIG.get_or_init(|| {
+        let mut config = load();
+        if let Ok(name) = std::env::var("PE2_LAUNCH_CONTROLLER") {
+            config.input.controller = Some(name);
+        }
+        config
+    })
 }
 
 /// The settings file in use, or where a new one goes.

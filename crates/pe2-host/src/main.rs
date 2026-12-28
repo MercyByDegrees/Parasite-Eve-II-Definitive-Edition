@@ -5,6 +5,7 @@
 mod codefix;
 mod config;
 mod controls;
+mod controller_history;
 mod disc;
 mod discord;
 mod lighting;

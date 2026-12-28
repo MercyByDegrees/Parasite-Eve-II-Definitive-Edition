@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use eframe::egui;
+mod controllers;
 mod cover;
 mod drag;
 mod pack;
@@ -499,22 +500,6 @@ fn percents(values: &[i64], now: i64, original: Option<&str>) -> Vec<(i64, Strin
     all.iter().map(|&v| (v, original.filter(|_| v == 0).map_or_else(|| format!("{v}%"), str::to_string))).collect()
 }
 
-fn controller_options(lang: Lang, names: &[String], saved: &str) -> Vec<(String, String)> {
-    use crate::dualsense::{NAME, controller_name};
-    let mut options = vec![(String::new(), lang.t("Last one used", "O último usado").to_string())];
-    for name in names {
-        if controller_name(name) != NAME {
-            options.push((name.clone(), name.clone()));
-        }
-    }
-    options.push((NAME.into(), NAME.into()));
-    // Keep disconnected devices selectable without reintroducing the old PS5 entry.
-    if !saved.is_empty() && controller_name(saved) != NAME && !names.iter().any(|n| n == saved) {
-        options.push((saved.into(), saved.into()));
-    }
-    options
-}
-
 impl Settings {
     fn load(doc: &toml_edit::DocumentMut) -> Settings {
         let get = |table: &str, key: &str| doc.get(table).and_then(|t| t.get(key));
@@ -733,11 +718,7 @@ struct Launcher {
     settings_tab: usize,
     ra_account: ra_ui::Account,
     setup_tab: usize,
-    /// Controllers, for their names and to catch their buttons: gilrs, or
-    /// XInput where it cannot start (with the slots' last readings).
-    native_last: Option<crate::xinput::Pad>,
-    gilrs: Option<gilrs::Gilrs>,
-    xinput: Option<(crate::xinput::XInput, [Option<crate::xinput::Pad>; 4])>,
+    controllers: controllers::Controllers,
     art: Option<Art>,
     /// Windows' icon font was found.
     icons: bool,
@@ -809,6 +790,7 @@ impl Launcher {
             file,
             doc,
             edit: saved.clone(),
+            controllers: controllers::Controllers::new(&saved.controller),
             saved,
             screen: Screen::Main,
             checks: [None, None],
@@ -819,9 +801,6 @@ impl Launcher {
             ra_account: ra_ui::Account::default(),
             setup_tab: 0,
             capture: None,
-            native_last: None,
-            gilrs: None,
-            xinput: None,
             art,
             icons,
             cjk: None,
@@ -850,10 +829,6 @@ impl Launcher {
             saved_download: crate::pack_store::saved_bytes(None),
             install_status: None,
         };
-        launcher.gilrs = gilrs::Gilrs::new().ok();
-        if launcher.gilrs.is_none() {
-            launcher.xinput = crate::xinput::XInput::open().map(|x| (x, [None; 4]));
-        }
         launcher.recheck();
         launcher.screen = start_screen(launcher.saved_disc_ready, launcher.both_discs_ready(), launcher.hd_installed);
         launcher
@@ -923,6 +898,9 @@ impl Launcher {
         }
         match std::fs::write(&self.file, self.doc.to_string()) {
             Ok(()) => {
+                if self.screen == Screen::Controls {
+                    self.controllers.commit();
+                }
                 self.saved = self.edit.clone();
                 self.saved_disc_ready = matches!(self.checks[0], Some(Ok(())));
                 self.message = None;
@@ -954,6 +932,9 @@ impl Launcher {
         };
         let mut command = std::process::Command::new(exe);
         command.arg("--play");
+        // The user can start playing without ever opening Controls or saving settings.
+        // Pass this session's selection directly, including the temporary fallback.
+        command.env("PE2_LAUNCH_CONTROLLER", &self.controllers.active);
         if !crate::has_console() {
             // Without one to share, a console program would get a new
             // console window; and the standard handles left by the console
@@ -1463,7 +1444,10 @@ impl Launcher {
 
     /// Shows another screen, its focus on its first item.
     fn go(&mut self, screen: Screen) {
-        if self.screen == Screen::Controls { crate::dualsense::rumble::cancel_test(); }
+        if self.screen == Screen::Controls {
+            crate::dualsense::rumble::cancel_test();
+            self.controllers.pending = None;
+        }
         if self.screen == Screen::Settings {
             self.ra_account = ra_ui::Account::default();
         }
@@ -1728,33 +1712,35 @@ impl Launcher {
                 });
                 if self.pad_tab {
                     card(&mut cols[1], lang.t("Controller", "Controle"), |ui| {
-                        let names: Vec<String> = match (&self.gilrs, &self.xinput) {
-                            (Some(g), _) => g.gamepads().map(|(_, p)| p.name().to_string()).collect(),
-                            (None, Some((_, last))) => {
-                                (0..4).filter(|&s| last[s].is_some()).map(crate::xinput::name).collect()
+                        let pads = &mut self.controllers;
+                        match pads.options.as_slice() {
+                            [] => { ui.label(lang.t("No controller connected.", "Nenhum controle conectado.")); }
+                            [(_, name)] => { ui.strong(name); }
+                            choices => {
+                                let mut choice = pads.active.clone();
+                                self.focus.choice(ui, "", &mut choice, choices, true);
+                                if choice != pads.active {
+                                    crate::dualsense::rumble::cancel_test();
+                                    self.edit.controller = choice.clone();
+                                    pads.pending = Some(choice);
+                                }
                             }
-                            (None, None) => Vec::new(),
-                        };
-                        let options = controller_options(lang, &names, &self.edit.controller);
-                        self.focus.choice(ui, "", &mut self.edit.controller, &options, true);
-                        let native = self.edit.controller == crate::dualsense::NAME;
-                        let connected = native && self.native_last.is_some();
+                        }
+                        let native = pads.native_selected();
                         use crate::dualsense::rumble::{self, Status};
                         let status = rumble::status();
-                        if connected {
+                        if native {
                             match status {
-                                Status::Ready => { ui.label("DualSense connected"); }
+                                Status::Ready => {}
                                 Status::Testing => { ui.label("Testing both motors…"); }
                                 Status::Sent => { ui.label("Both vibration commands sent"); }
                                 Status::Failed(error) => { ui.colored_label(ui.visuals().error_fg_color,
                                     format!("Vibration failed ({error})")); }
                             }
-                        } else if native || names.is_empty() {
-                            ui.label(lang.t("No controller connected.", "Nenhum controle conectado."));
                         }
                         ui.horizontal(|ui| {
                             self.focus.checkbox(ui, &mut self.edit.vibration, lang.t("Vibration", "Vibração"), true);
-                            let enabled = connected && self.edit.vibration;
+                            let enabled = native && self.edit.vibration;
                             if !enabled && status == Status::Testing { rumble::cancel_test(); }
                             if native && self.focus.button(ui, lang.t("Test Vibration", "Testar vibração"),
                                 enabled && status != Status::Testing) {
@@ -1802,8 +1788,9 @@ impl Launcher {
                             } else {
                                 key_label(&self.edit.keys[i])
                             };
-                            let response = ui.add(egui::Button::new(text).min_size([116.0, 28.0].into()));
-                            let pressed = self.focus.item(ui, &response, false)
+                            let enabled = !self.pad_tab || !self.controllers.options.is_empty();
+                            let response = ui.add_enabled(enabled, egui::Button::new(text).min_size([116.0, 28.0].into()));
+                            let pressed = enabled && self.focus.item(ui, &response, false)
                                 && self.capture.is_none()
                                 && std::mem::take(&mut self.focus.accept);
                             if response.clicked() || pressed {
@@ -1874,57 +1861,15 @@ impl eframe::App for Launcher {
                 false
             });
         }
-        if self.edit.controller == crate::dualsense::NAME {
-            // Drain the other backend without replaying duplicate button presses.
-            if let Some(g) = self.gilrs.as_mut() {
-                while g.next_event().is_some() {}
-            }
-            let now = crate::dualsense::sample();
-            if let Some(p) = now {
-                for b in p.pressed_since(self.native_last) {
-                    self.pad_nav(b);
-                }
-                self.stick_nav(0, p.value(gilrs::Axis::LeftStickX));
-                self.stick_nav(1, p.value(gilrs::Axis::LeftStickY));
-            } else {
-                self.stick = [0, 0];
-            }
-            self.native_last = now;
-            return;
+        let (buttons, stick) = self.controllers.poll(self.capture.is_some());
+        if self.controllers.options.is_empty() && matches!(self.capture, Some((true, _))) {
+            self.capture = None;
         }
-        self.native_last = None;
-        if let Some((x, last)) = &mut self.xinput {
-            let now = x.read_all();
-            let pressed: Vec<gilrs::Button> = now
-                .iter()
-                .zip(last.iter())
-                .filter_map(|(p, before)| Some(p.as_ref()?.pressed_since(*before)))
-                .flatten()
-                .collect();
-            // The first controller's stick.
-            let stick = now
-                .iter()
-                .flatten()
-                .next()
-                .map(|p| [p.value(gilrs::Axis::LeftStickX), p.value(gilrs::Axis::LeftStickY)]);
-            *last = now;
-            pressed.into_iter().for_each(|b| self.pad_nav(b));
-            if let Some(v) = stick {
-                (0..2).for_each(|k| self.stick_nav(k, v[k]));
-            }
-            return;
+        for b in buttons {
+            self.pad_nav(b);
         }
-        let Some(mut g) = self.gilrs.take() else { return };
-        while let Some(ev) = g.next_event() {
-            match ev.event {
-                gilrs::EventType::ButtonPressed(b, _) => self.pad_nav(b),
-                gilrs::EventType::AxisChanged(axis @ (gilrs::Axis::LeftStickX | gilrs::Axis::LeftStickY), v, _) => {
-                    self.stick_nav(usize::from(axis == gilrs::Axis::LeftStickY), v);
-                }
-                _ => {}
-            }
-        }
-        self.gilrs = Some(g);
+        self.stick_nav(0, stick[0]);
+        self.stick_nav(1, stick[1]);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -2297,22 +2242,10 @@ mod tests {
         assert_eq!(egui_key_name(egui::Key::Enter).as_deref(), Some("Enter"));
     }
 
-    /// Settings written into the example file read back the same, through
-    /// the game's own settings parser, and the comments stay.
     #[test]
-    fn dualsense_replaces_the_old_ps5_entry_even_when_disconnected() {
+    fn migrate_legacy_ps5_preference() {
         let native = crate::dualsense::NAME;
         let old = "PS5 Controller";
-        let names = vec![old.to_string(), "Xbox 360 Controller".into(), native.into()];
-        for connected in [&names[..], &[]] {
-            let options = controller_options(Lang::En, connected, old);
-            assert_eq!(options.iter().filter(|(name, _)| name == native).count(), 1);
-            assert!(!options.iter().any(|(name, _)| name == old));
-            assert!(options[0].0.is_empty());
-        }
-        let options = controller_options(Lang::En, &names, "Other pad");
-        assert_eq!(options[1].0, "Xbox 360 Controller");
-        assert_eq!(options.last().unwrap().0, "Other pad");
         let mut doc: toml_edit::DocumentMut = EXAMPLE.parse().unwrap();
         doc["input"]["controller"] = toml_edit::value(old);
         let settings = Settings::load(&doc);
