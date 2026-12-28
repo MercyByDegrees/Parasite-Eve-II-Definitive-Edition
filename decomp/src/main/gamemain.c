@@ -37,6 +37,9 @@
 #include "text.h"
 #include "main/tmd.h"
 #include "main/wipsys_types.h"
+#ifdef PC_PORT
+#include "pc/ui_scene.h"
+#endif
 
 /// Reusable black semitransparent rectangle for the synchronous pause backdrop.
 static TILE _gGameMainPauseTile;
@@ -141,6 +144,9 @@ static u32 D_8005EC84[4] = { 0, 0x01FF03FF, 0, 0 };
 static inline void _displayResetGameState(void)
 {
     memFillBytes(&gDisplayState, 0, sizeof(gDisplayState));
+#ifdef PC_PORT
+    pcResetFieldView();
+#endif
     gDisplayState.field_120                      = 1;
     gDisplayState.region                         = MODE_NTSC;
     gDisplayState.control.flags.pendingPlayerPos = 0;

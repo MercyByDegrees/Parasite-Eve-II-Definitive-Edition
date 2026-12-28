@@ -168,6 +168,16 @@ int gPcGameMenuOpen;
 /// pc_game_in_field when this menu opened: kept while it is up, the picture
 /// behind it being the one the game showed.
 static s32 _gPcMenuInField;
+static s32 _gPcAreaLoaded;
+
+/// A demo can restart from ITEM_MENU_ROOT_OPEN_PANEL without running the
+/// menu close task. Its frozen frame and field state belong to the old session.
+void pcResetFieldView(void)
+{
+    gPcGameMenuOpen = 0;
+    _gPcMenuInField = 0;
+    _gPcAreaLoaded  = 0;
+}
 
 s32 pc_game_in_field(void)
 {
@@ -179,17 +189,17 @@ s32 pc_game_in_field(void)
     }
     // The field comes after an area's loading screen: until the first one
     // since the game started, what shows is the title's or the memory card's.
-    static s32 areaLoaded;
-
-    if (gDisplayState.gameRunning == 0) {
-        areaLoaded = 0;
+    // Attract replays load and draw real rooms with gameRunning cleared.
+    // A return to the title resets both fields before the next session.
+    if (gDisplayState.gameRunning == 0 && gDisplayState.demoScene == DISPLAY_DEMO_NONE) {
+        _gPcAreaLoaded = 0;
         return 0;
     }
     if (gCdCmdQueue.bootLoadActive) {
-        areaLoaded = 1;
+        _gPcAreaLoaded = 1;
         return 0;
     }
-    if (!areaLoaded) {
+    if (!_gPcAreaLoaded) {
         return 0;
     }
     if (gDisplayState.pendingMode == DISPLAY_MODE_DESCRIPTOR) {

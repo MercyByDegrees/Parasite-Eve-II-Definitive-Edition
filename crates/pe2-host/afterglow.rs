@@ -8,14 +8,17 @@ pub fn build(art: &Path) {
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("afterglow.png");
     let banner = art.join("afterglow.png");
     let menu = out.with_file_name("title-menu.png");
+    let demo = out.with_file_name("demo-hud.png");
     let title = art.join("divergent.png");
     println!("cargo:rerun-if-changed={}", art.display());
     if !title.is_file() {
+        std::fs::write(demo, []).unwrap();
         std::fs::write(menu, []).unwrap();
         std::fs::write(out, []).unwrap();
         return;
     }
     let (logo, lw, lh) = super::load_rgba(&title).expect("divergent.png");
+    std::fs::write(demo, demo_hud(&logo, lw, lh)).unwrap();
     std::fs::write(menu, menu_plate(&logo, lw, lh)).unwrap();
     if !banner.is_file() {
         // Source-only builds without the private artwork skip this screen.
@@ -84,6 +87,46 @@ fn menu_plate(logo: &[u8], lw: u32, lh: u32) -> Vec<u8> {
         }
     }
     super::encode_png(&plate, WIDTH, HEIGHT)
+}
+
+/// _hudDrawDemoPanels uses two 128x63 rectangles 64 texels apart.
+/// Put the logo on the first and leave the old subtractive pass transparent.
+/// A thin dark edge keeps the lettering readable over lit backgrounds.
+fn demo_hud(logo: &[u8], lw: u32, lh: u32) -> Vec<u8> {
+    const SIZE: usize = 1024;
+    let mut sheet = vec![0u8; SIZE * SIZE * 4];
+    let scale = (SIZE as f32 / lw as f32).min(464.0 / lh as f32);
+    let w = (lw as f32 * scale).round() as usize;
+    let h = (lh as f32 * scale).round() as usize;
+    let left = (SIZE - w) / 2;
+    let top = (504 - h) / 2;
+    for y in 0..h {
+        for x in 0..w {
+            let px = sample(logo, lw, lh, (x as f32 + 0.5) / scale - 0.5, (y as f32 + 0.5) / scale - 0.5);
+            let i = ((top + y) * SIZE + left + x) * 4;
+            sheet[i..i + 4].copy_from_slice(&px.map(|c| c.round() as u8));
+        }
+    }
+    // The renderer uses a binary coverage threshold. Expand only the
+    // outline, preserving the artwork's original colour inside it.
+    let mut outlined = sheet.clone();
+    for y in top..top + h {
+        for x in 4..SIZE - 4 {
+            let i = (y * SIZE + x) * 4;
+            if sheet[i + 3] < 128 {
+                continue;
+            }
+            for row in y - 4..=y + 4 {
+                for col in x - 4..=x + 4 {
+                    let j = (row * SIZE + col) * 4;
+                    if sheet[j + 3] < 128 {
+                        outlined[j..j + 4].copy_from_slice(&[4, 12, 10, 255]);
+                    }
+                }
+            }
+        }
+    }
+    super::encode_png(&outlined, SIZE as u32, SIZE as u32)
 }
 
 /// Bilinear sample of RGBA `src` (`w` x `h`) at (x, y) in its pixels.

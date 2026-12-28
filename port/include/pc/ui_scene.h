@@ -20,4 +20,7 @@ void pcrt_FadePrim(void* p);
  * it enlarged and the panels in the 4:3 frame. Defined in main/pc/menu.c. */
 extern int gPcGameMenuOpen;
 
+/* Called alongside the game's own display reset, including soft resets. */
+void pcResetFieldView(void);
+
 #endif

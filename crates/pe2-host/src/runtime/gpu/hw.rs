@@ -2013,7 +2013,9 @@ impl Hw {
             };
             self.atlas.page([index,0,0,0,st.tex_y as u32,0,0,0])
         });
-        let menu = if material.is_none() && !projected && self.scale > 1 && super::aya::enabled() {
+        let menu = if material.is_none() && interface::demo(st, sh, (max_x - min_x, max_y - min_y)) {
+            self.interface_page(vram, interface::Art::Demo)
+        } else if material.is_none() && !projected && self.scale > 1 && super::aya::enabled() {
             interface::panel(st,sh,(max_x-min_x,max_y-min_y)).and_then(|art| self.interface_page(vram,art))
                 .or_else(|| self.energy_panel(vram,st,sh,(max_x-min_x,max_y-min_y)))
                 .or_else(|| self.keyitem_page(vram,st,sh))
