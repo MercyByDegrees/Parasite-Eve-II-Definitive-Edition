@@ -421,10 +421,17 @@ fn main() -> ExitCode {
     drop_own_console();
     let mut images: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     let managed = recomplauncher::managed();
+    if managed && images.first().is_some_and(|a| a.as_os_str() == recomplauncher::PACK_CHECK) {
+        return match recomplauncher::disc_args(&images[1..]) {
+            Some(Ok(discs)) => recomplauncher::pack_check(discs),
+            _ => ExitCode::from(20),
+        };
+    }
     let show_launcher = managed && recomplauncher::take_launcher_choice(&mut images);
     let named = recomplauncher::disc_args(&images);
+    let direct = managed && !show_launcher && named.is_some();
     // Easy Setup bypasses the launcher that normally opens the game log.
-    logfile::start((managed && !show_launcher && named.is_some()).then(paths::new_log).and_then(Result::ok));
+    logfile::start(direct.then(paths::new_log).and_then(Result::ok));
     if let Some(result) = named {
         let Ok(discs) = result else {
             eprintln!("{USAGE}");
@@ -432,7 +439,7 @@ fn main() -> ExitCode {
             return ExitCode::from(20);
         };
         if show_launcher {
-            let result = launcher::run(Some(discs));
+            let result = launcher::run(Some(discs), None);
             dualsense::rumble::shutdown();
             return result;
         }
@@ -466,7 +473,7 @@ fn main() -> ExitCode {
     let unattended =
         ["PE2_INPUT", "PE2_REPLAY", "PE2_LIBTEST", "PE2_SELFTEST"].iter().any(|v| std::env::var_os(v).is_some());
     if images.is_empty() && !unattended && !extract {
-        let result = launcher::run(None);
+        let result = launcher::run(None, None);
         dualsense::rumble::shutdown();
         return result;
     }
@@ -534,7 +541,12 @@ fn main() -> ExitCode {
             return ExitCode::from(21);
         }
     }
-    if !extract && !tests && !pack_store::ready_to_play() && !managed {
+    // Check only after validating the discs and card, before mounting artwork.
+    if direct && !tests && !recomplauncher::continue_startup() {
+        logfile::drain();
+        return ExitCode::SUCCESS;
+    }
+    if !extract && !tests && !managed && !pack_store::ready_to_play() {
         let problem = "The HD Pack is required. Open PE2DE Setup to install or repair it.";
         eprintln!("pe2: {problem}");
         if !unattended {

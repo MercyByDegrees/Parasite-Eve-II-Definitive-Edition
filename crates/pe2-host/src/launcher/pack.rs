@@ -126,6 +126,91 @@ impl Launcher {
         self.start_install(ctx, Operation::Install);
     }
 
+    pub(super) fn finish_offer(&self, ctx: &egui::Context) {
+        self.continue_game.store(true, std::sync::atomic::Ordering::SeqCst);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    /// Direct starts have no launcher menu to go back to. Continue only on
+    /// Play or after a verified install. A failed or paused job stays here.
+    pub(super) fn offer_screen(&mut self, ui: &mut egui::Ui) {
+        self.install_finished();
+        let lang = self.lang();
+        if self.hd_installed && self.install_status.as_ref().is_some_and(Result::is_ok) {
+            self.finish_offer(ui.ctx());
+            return;
+        }
+        let updating = self.pack_update.is_some();
+        ui.add_space(14.);
+        ui.colored_label(accent(ui), "DIVERGENT EVOLUTION");
+        ui.add_space(8.);
+        ui.heading(if updating {
+            lang.t("HD Pack update available", "Atualização do Pacote HD disponível")
+        } else {
+            lang.t("Optional HD Pack", "Pacote HD opcional")
+        });
+        ui.add_space(12.);
+        if let Some(next) = &self.pack_update {
+            ui.label(egui::RichText::new(format!("v{}  →  v{}", self.hd_version, next.version())).strong());
+        } else {
+            ui.label(lang.t(
+                "Install HD artwork or start with the original graphics.",
+                "Instale a arte HD ou jogue com os gráficos originais.",
+            ));
+        }
+        ui.add_space(12.);
+        if self.install_job.is_some() {
+            self.pack_controls(ui);
+            return;
+        }
+        if self.saved_download > 0 {
+            ui.weak(format!("{:.2} GiB {}", self.saved_download as f64 / 1073741824., lang.t("saved", "salvos")));
+        }
+        if self.edit.scale <= 1 {
+            ui.weak(lang.t(
+                "Select a resolution above 1× for HD artwork.",
+                "Selecione uma resolução acima de 1× para usar a arte HD.",
+            ));
+        }
+        if let Some(Err(error)) = &self.install_status {
+            egui::ScrollArea::vertical().max_height(78.).show(ui, |ui| {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+            });
+        }
+        ui.add_space(16.);
+        ui.spacing_mut().item_spacing.y = 12.;
+        ui.spacing_mut().button_padding = egui::vec2(16., 10.);
+        // Default to playing. A held controller button must never start a download.
+        let skip = if updating {
+            lang.t("Play now, update later", "Jogar agora, atualizar depois")
+        } else {
+            lang.t("Play with original graphics", "Jogar com os gráficos originais")
+        };
+        if self.focus.button(ui, skip, true) {
+            self.finish_offer(ui.ctx());
+            return;
+        }
+        let ready = self.both_discs_ready();
+        if crate::pack_store::available() {
+            let install = if self.saved_download > 0 {
+                lang.t("Resume download", "Retomar download")
+            } else if updating {
+                lang.t("Update and play", "Atualizar e jogar")
+            } else {
+                lang.t("Download HD Pack and play", "Baixar o Pacote HD e jogar")
+            };
+            if self.focus.primary(ui, install, ready) {
+                self.start_install(ui.ctx(), Operation::Install);
+            }
+        }
+        if self.focus.button(ui, lang.t("Browse for pack ZIP...", "Procurar pacote ZIP..."), ready) {
+            self.start_install(ui.ctx(), Operation::Import);
+        }
+        if !ready {
+            ui.weak(lang.t("Select both US discs in Setup to install.", "Selecione os dois discos dos EUA para instalar."));
+        }
+    }
+
     pub(super) fn update_screen(&mut self, ui: &mut egui::Ui) {
         self.install_finished();
         let lang = self.lang();

@@ -33,9 +33,11 @@ In **Easy Setup**, select US Disc 1 (SLUS-01042) and Disc 2 (SLUS-01055). Choose
 
 RecompLauncher keeps your cards in `recompdata/memcards`, settings in `recompdata/settings/pe2.toml` and logs in `recompdata/logs`. To bring over a save, close the game and copy your card into that memcards folder. Slot 1 defaults to `pe2_card1.mcd`. Back up any existing card first.
 
-To manage artwork, open **Game Settings → Startup → On Play**, choose **PE2DE launcher & HD Pack**, then press **Play**. PE2DE uses your Easy Setup discs and checks installed artwork for updates each time its launcher opens. Choose **HD Pack** or **Update pack** to download, resume, verify, repair or import a ZIP. Downloads start only when you choose them. For a newer local ZIP, keep its signed `.release` file beside it. The verified pack stays in `recompdata/DivergentEvolution`.
+**Play** offers the HD Pack if it's missing. Play with the original graphics, download the artwork, or choose a local ZIP. For a newer local ZIP, keep its signed `.release` file beside it. After a successful install the game starts automatically.
 
-Keep this option selected for pack update notices. Choose **Start game directly** to skip the PE2DE launcher and its pack check.
+With a pack installed, PE2DE checks for a signed artwork update. Choose **Update and play** or **Play now, update later**. If the pack is current or the check times out, the game starts without a prompt. No artwork downloads until you choose it. The pack stays in `recompdata/DivergentEvolution`.
+
+For manual verification, repair or other settings, choose **Game Settings → Startup → On Play → PE2DE launcher & HD Pack**. The default start already includes pack notifications.
 
 ## Enhancements
 

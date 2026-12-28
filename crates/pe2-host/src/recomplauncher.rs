@@ -6,6 +6,58 @@ pub fn managed() -> bool {
     std::env::var_os("RECOMPLAUNCHER").as_deref() == Some(std::ffi::OsStr::new("1"))
 }
 
+pub const PACK_CHECK: &str = "--pe2de-pack-check";
+pub const CANCELLED: u8 = 2;
+
+/// The launcher and game each need a winit event loop. Keep the game in the
+/// original process RecompLauncher tracks. Only the helper opens a prompt.
+pub fn continue_startup() -> bool {
+    use std::os::windows::process::CommandExt;
+    let result = std::env::current_exe().and_then(|exe| {
+        std::process::Command::new(exe)
+            .creation_flags(0x08000000) // CREATE_NO_WINDOW
+            .arg(PACK_CHECK)
+            .args(std::env::args_os().skip(1))
+            .status()
+    });
+    match result {
+        Ok(status) if status.code() == Some(CANCELLED.into()) => false,
+        Ok(status) if status.success() => true,
+        other => {
+            eprintln!("pe2: optional HD Pack check unavailable ({other:?}), continuing");
+            true
+        }
+    }
+}
+
+pub enum PackPrompt {
+    Install,
+    Update(crate::pack_store::Release),
+}
+
+/// Never hold up an installed game for a slow or unreachable catalog.
+fn offer(
+    installed: bool,
+    check: impl FnOnce() -> Option<std::sync::mpsc::Receiver<crate::pack_store::Release>>,
+    timeout: std::time::Duration,
+) -> Option<PackPrompt> {
+    if !installed {
+        return Some(PackPrompt::Install);
+    }
+    check()?.recv_timeout(timeout).ok().map(PackPrompt::Update)
+}
+
+pub fn pack_check(discs: [PathBuf; 2]) -> std::process::ExitCode {
+    use crate::pack_store;
+    let Some(prompt) = offer(pack_store::installed(), pack_store::check_installed, std::time::Duration::from_secs(3))
+    else {
+        return std::process::ExitCode::SUCCESS;
+    };
+    let result = crate::launcher::run(Some(discs), Some(prompt));
+    crate::dualsense::rumble::shutdown();
+    result
+}
+
 /// RecompLauncher combines start.args and the player's Game Settings.
 pub fn take_launcher_choice(args: &mut Vec<PathBuf>) -> bool {
     let Some(index) = args.iter().position(|p| p.as_os_str() == "--pe2de-launcher") else { return false };
@@ -55,6 +107,18 @@ pub fn prepare_card(home: &Path, path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn artwork_is_optional_and_a_slow_or_empty_check_never_prompts() {
+        use std::time::Duration;
+        assert!(matches!(offer(false, || panic!("first run should be local"), Duration::ZERO), Some(PackPrompt::Install)));
+        assert!(offer(true, || None, Duration::ZERO).is_none());
+        let (_tx, rx) = std::sync::mpsc::channel();
+        assert!(offer(true, || Some(rx), Duration::ZERO).is_none());
+        let (tx, rx) = std::sync::mpsc::channel();
+        drop(tx);
+        assert!(offer(true, || Some(rx), Duration::ZERO).is_none());
+    }
 
     #[test]
     fn easy_setup_inputs() {
