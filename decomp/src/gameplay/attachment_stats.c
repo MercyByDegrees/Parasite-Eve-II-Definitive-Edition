@@ -1815,6 +1815,14 @@ void hudUpdateAndDraw(HudState* hud)
     if (queuedMenuMode != DISPLAY_MODE_NONE) {
         if (display->pendingMode == DISPLAY_MODE_NONE) {
             if (display->holdState >= 0) {
+#ifdef PC_PORT
+                if (queuedMenuMode == HUD_MENU_REQUEST_INVENTORY) {
+                    extern void pcSaveAnywhereFrame(s32);
+                    extern void pcMenuEnterInventory(void);
+                    pcSaveAnywhereFrame(hud->inBattle);
+                    pcMenuEnterInventory();
+                }
+#endif
                 display->pendingMode = queuedMenuMode;
             }
         }

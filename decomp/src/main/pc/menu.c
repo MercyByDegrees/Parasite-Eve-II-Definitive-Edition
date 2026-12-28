@@ -1,17 +1,7 @@
 /*
- * The PC port's pause menu, for native builds only (the port compiles it as
- * an extra unit of the main image): Esc, or a controller's Guide button,
- * freezes the game and opens the game's own option dialogs over its last
- * picture, dimmed: Resume, Options (the host's settings, in a panel of the
- * game's options' look for each category), Quit to title (the game's soft
- * reset), Quit game, the last two confirmed with a Yes and No of its own.
- *
- * While it is open the main loop runs no game task: each frame runs only
- * the menu's own task list, draws its ordering table over the saved
- * picture and shows it (gamemain.c calls pcMenuFrame); it opens only where
- * the game loop draws the frames (gameplay, the title screen), not over
- * movies. The host asks for it and quits the game (the host's
- * pause_menu.rs).
+ * One Option panel for title, status and the Esc shortcut. Title and status
+ * use the game's existing options task and overlay. Only the shortcut and
+ * the telephone-style Save dialog need the separate held-frame task list.
  */
 #ifdef PC_PORT
 
@@ -24,8 +14,10 @@
 #include "main/display_types.h"
 #include "main/fs.h"
 #include "main/mc.h"
+#include "main/mc_types.h"
 #include "main/mem.h"
 #include "main/pad.h"
+#include "main/pad_types.h"
 #include "main/sound.h"
 #include "main/sound_ids.h"
 #include "main/task.h"
@@ -42,7 +34,8 @@
 extern void pc_menu_available(s32 available);
 extern s32 pc_menu_requested(void);
 extern void pc_menu_taken(void);
-extern s32 pc_menu_confirms_quit(void);
+extern s32 pc_save_anywhere_enabled(void);
+extern void pc_options_reset(s32 category);
 extern void pc_menu_quit(void);
 
 /* The host's settings (settings.rs): categories, their rows, each row's
@@ -50,6 +43,7 @@ extern void pc_menu_quit(void);
 extern s32       pc_options_categories(void);
 extern const u8* pc_options_category(s32 category, s32 title);
 extern s32       pc_options_count(s32 category);
+extern const u8* pc_options_hint(s32 category, s32 row);
 extern const u8* pc_options_label(s32 category, s32 row);
 extern const u8* pc_options_choice(s32 category, s32 row, s32 choice);
 extern s32       pc_options_needs_restart(s32 category, s32 row, s32 ever);
@@ -60,62 +54,37 @@ extern void      pc_options_save(void);
 /* ui.c: the shared option-dialog state, kept across the menu. */
 extern void pcUiSaveState(void);
 extern void pcUiRestoreState(void);
-extern void pcUiSelectDialogRow(s32 row);
+enum { PC_MENU_CLOSED, PC_MENU_SETTINGS, PC_MENU_SAVE };
+enum { OPTION_ROOT = -1, OPTION_VIDEO, OPTION_AUDIO, OPTION_CONTROLS, OPTION_GAMEPLAY, OPTION_CHEATS };
+enum { ASK_NONE, ASK_DEFAULTS, ASK_TITLE, ASK_QUIT };
 
-enum {
-    PC_MENU_CLOSED,
-    PC_MENU_PAUSE,
-    PC_MENU_CONFIRM_TITLE,
-    PC_MENU_CONFIRM_QUIT,
-    PC_MENU_CATEGORIES,
-    PC_MENU_SETTINGS,
-    PC_MENU_SAVE,
-};
+static const u8 _gPcMenuSaveText[] = "Save";
+static const u8 _gPcMenuToTitleText[] = "Return to Title";
+static const u8 _gPcMenuQuitGameText[] = "Quit Game";
+static const u8 _gPcMenuDefaults[] = "Restore Defaults";
+static const u8* const _gPcQuestions[] = { (const u8*)"Option", (const u8*)"Restore Defaults?",
+    (const u8*)"Return to Title?", (const u8*)"Quit Game?" };
+static const u8* const _gPcAnswers[] = { (const u8*)"No", (const u8*)"Yes" };
 
-/* What happens once the menu's dialogs have closed. */
-enum {
-    PC_MENU_THEN_NOTHING,
-    PC_MENU_THEN_PAUSE,
-    PC_MENU_THEN_CONFIRM_TITLE,
-    PC_MENU_THEN_CONFIRM_QUIT,
-    PC_MENU_THEN_RESUME,
-    PC_MENU_THEN_TITLE,
-    PC_MENU_THEN_QUIT,
-    PC_MENU_THEN_CATEGORIES,
-    PC_MENU_THEN_SETTINGS,
-    PC_MENU_THEN_SAVE,
-};
-
-static u8 _gPcMenuPauseTitle[]    = "PAUSE";
-static u8 _gPcMenuTitleTitle[]    = "QUIT TO TITLE";
-static u8 _gPcMenuQuitTitle[]     = "QUIT GAME";
-static u8 _gPcMenuResumeText[]    = "Resume";
-static u8 _gPcMenuSaveText[]      = "Save";
 /* PE2PC's texts in the game's screens (item_menu.c, menu_prompt.c), listed
  * here with the menu's for translators. */
 const u8 gPcTextMovedToBox[]  = "Moved to the item box.";
 const u8 gPcTextQuantity[]    = "Quantity";
 const u8 gPcTextSetNumber[]   = "Set the number with the directional\nbuttons. } button to confirm.";
 const u8 gPcTextLevel[]       = "Lv.";
-static u8 _gPcMenuOptionsText[]   = "Options";
-static u8 _gPcMenuOptionsTitle[]  = "OPTIONS";
-static u8 _gPcMenuToTitleText[]   = "Quit to title";
-static u8 _gPcMenuQuitGameText[]  = "Quit game";
-/* The confirmations' answers: as the game's (main/mc.c), but PE2PC's own,
- * so they follow PE2PC's language and not the disc's. */
-static u8 _gPcMenuNoText[]        = "No";
-static u8 _gPcMenuYesText[]       = "Yes";
-
-static TaskNode              _gPcMenuTasks;
-static UiOptionDialogRequest _gPcMenuRequest;
-static UiDialogOption        _gPcMenuOptions[8];
-static UiObject*             _gPcMenuDialog;
-static s32                   _gPcMenuState;
-static s32                   _gPcMenuThen;
-/* What each row of the pause dialog does (its rows depend on the game's state). */
-static s32 _gPcMenuPauseRows[5];
-/* The settings' category shown, its panel and its row list. */
-static s32       _gPcMenuCategory;
+static TaskNode _gPcMenuTasks;
+static s32 _gPcMenuState;
+static s32 _gPcMenuCategory;
+static s32 _gPcMenuAsk;
+static s32 _gPcMenuQuestionRow;
+static s32 _gPcMenuNative;
+static s32 _gPcMenuPlaying;
+static s32 _gPcMenuHostRows;
+static s32 _gPcMenuActivated;
+static s32 _gPcMenuCanSaveHere;
+static s32 _gPcMenuSaveRequested;
+static u32 _gPcMenuSaveWait;
+static UiListRowCallback* _gPcMenuOriginalRows;
 // The menus' font has no < or >: its guillemets point instead.
 static u8        _gPcMenuCaretLeft[]  = "\xAB";
 static u8        _gPcMenuCaretRight[] = "\xBB";
@@ -123,8 +92,8 @@ static u8        _gPcMenuCaretRight[] = "\xBB";
 static s32       _gPcMenuCaretWidth;
 enum { PC_MENU_CARET_GAP_PIXELS = 3 };
 static UiObject* _gPcMenuPanel;
-static void      _pcMenuDrawSettingRow(UiList* list, UiObject* object);
-static UiListRowCallback _gPcMenuSettingRowCallbacks[] = { _pcMenuDrawSettingRow };
+static void      _pcMenuDrawOptionRow(UiList* list, UiObject* object);
+static UiListRowCallback _gPcMenuSettingRowCallbacks[] = { _pcMenuDrawOptionRow };
 static UiList    _gPcMenuSettingList;
 /* Where a row's choice is drawn, and each row's widest choice (content pixels). */
 static s32 _gPcMenuChoiceX;
@@ -146,14 +115,14 @@ static UiObject* _gPcMenuSave;
 /// Whether the game was free to save in the update before the menu opened.
 static s32 _pcMenuCanSave(void)
 {
-    return gDisplayState.loopCount - _gPcMenuSaveAllowedAt <= 1;
+    return _gPcMenuSavePrepare != NULL && gDisplayState.loopCount - _gPcMenuSaveAllowedAt <= 1;
 }
 
 /// Whether quitting to the title is possible: what the game's soft reset
 /// needs (gamemain.c).
 static s32 _pcMenuCanQuitToTitle(void)
 {
-    return gDisplayState.gameMode == DISPLAY_GAME_ACTIVE && gDisplayState.gameRunning != 0;
+    return gDisplayState.gameMode == DISPLAY_GAME_ACTIVE && gDisplayState.gameRunning != 0 && gDisplayState.demoScene == DISPLAY_DEMO_NONE;
 }
 
 /// Whether the game is in the field: playing, with no menu or dialog open
@@ -177,6 +146,12 @@ void pcResetFieldView(void)
     gPcGameMenuOpen = 0;
     _gPcMenuInField = 0;
     _gPcAreaLoaded  = 0;
+    _gPcMenuNative = 0;
+    _gPcMenuOriginalRows = NULL;
+    _gPcMenuCanSaveHere = 0;
+    _gPcMenuSaveRequested = 0;
+    _gPcMenuSavePrepare = NULL;
+    _gPcMenuTitleRequested = 0;
 }
 
 s32 pc_game_in_field(void)
@@ -244,72 +219,6 @@ static void _pcMenuFitTitle(UiPanel* panel, const u8* title)
     }
 }
 
-/// Opens an option dialog on the menu's task list, its cursor on `selected`.
-static void _pcMenuOpenDialog(u8* title, u8** labels, s32 count, s32 selected)
-{
-    TaskNode* previous;
-    s32       i;
-
-    for (i = 0; i < count; i++) {
-        _gPcMenuOptions[i].text = labels[i];
-        _gPcMenuOptions[i].next = i + 1 < count ? &_gPcMenuOptions[i + 1] : NULL;
-    }
-    _gPcMenuRequest.optionCount = count;
-    _gPcMenuRequest.options     = _gPcMenuOptions;
-    _gPcMenuRequest.title       = (char*)title;
-    _gPcMenuRequest.flags       = USER_INTERFACE_OPTION_DIALOG_CANCELLABLE;
-    previous                    = taskGetActiveList();
-    taskSetActiveList(&_gPcMenuTasks);
-    _gPcMenuDialog = uiSpawnOptionDialog(&_gPcMenuRequest, 0, 0, 0);
-    taskSetActiveList(previous);
-    pcUiSelectDialogRow(selected);
-    if (_gPcMenuDialog != NULL) {
-        _pcMenuFitTitle(&_gPcMenuDialog->panel, title);
-    }
-}
-
-static void _pcMenuOpenPause(void)
-{
-    u8* labels[5];
-    s32 count;
-
-    count                       = 0;
-    _gPcMenuPauseRows[count]    = PC_MENU_THEN_RESUME;
-    labels[count++]             = _gPcMenuResumeText;
-    if (_pcMenuCanSave()) {
-        _gPcMenuPauseRows[count] = PC_MENU_THEN_SAVE;
-        labels[count++]          = _gPcMenuSaveText;
-    }
-    _gPcMenuPauseRows[count]    = PC_MENU_THEN_CATEGORIES;
-    labels[count++]             = _gPcMenuOptionsText;
-    if (_pcMenuCanQuitToTitle()) {
-        _gPcMenuPauseRows[count] = PC_MENU_THEN_CONFIRM_TITLE;
-        labels[count++]          = _gPcMenuToTitleText;
-    }
-    _gPcMenuPauseRows[count] = PC_MENU_THEN_CONFIRM_QUIT;
-    labels[count++]          = _gPcMenuQuitGameText;
-    _pcMenuOpenDialog(_gPcMenuPauseTitle, labels, count, 0);
-    _gPcMenuState = PC_MENU_PAUSE;
-}
-
-static void _pcMenuOpenCategories(void)
-{
-    u8* labels[8];
-    s32 count;
-    s32 i;
-
-    count = pc_options_categories();
-    if (count > ARRAY_SIZE(labels)) {
-        count = ARRAY_SIZE(labels);
-    }
-    for (i = 0; i < count; i++) {
-        labels[i] = (u8*)pc_options_category(i, 0);
-    }
-    // Back from a category, on that category.
-    _pcMenuOpenDialog(_gPcMenuOptionsTitle, labels, count, _gPcMenuCategory < count ? _gPcMenuCategory : 0);
-    _gPcMenuState = PC_MENU_CATEGORIES;
-}
-
 /// Draws a settings row: its label, then its choice between carets on the
 /// selected row, "(restart)" beside a change that waits for one; Left and
 /// Right change it. Laid out as the game's options rows are (options.c).
@@ -350,101 +259,270 @@ static void _pcMenuDrawSettingRow(UiList* list, UiObject* object)
     }
 }
 
-/// The settings panel's task: fitted to its rows on its first update, then
-/// its title and rows each frame; Cancel publishes a confirm for the menu
-/// to close it (as the game's options panel does).
-static void _pcMenuUpdateSettingsTask(Task* owningTask)
-{
-    enum {
-        PC_MENU_ROW_HEIGHT_PIXELS     = 16,
-        PC_MENU_COLUMN_GAP_PIXELS     = 16,
-        PC_MENU_COLUMN_GAP_MIN_PIXELS = 6,
-        PC_MENU_SCREEN_MARGIN_PIXELS  = 8,
-    };
-    UiObject*  object;
-    UiList*    list;
-    const u8*  text;
-    s32        rows;
-    s32        row;
-    s32        choice;
-    s32        width;
-    s32        labelWidth;
-    s32        restartWidth;
-    s32        rowWidth;
-    s32        widest;
-    s32        gap;
+/// Entries in the original options overlay. Only borrow them while its
+/// task is running. A direct Esc shortcut cannot assume the overlay is loaded.
+enum { ORIGINAL_SOUND, ORIGINAL_MUSIC, ORIGINAL_CURSOR, ORIGINAL_VIBRATION, ORIGINAL_PACE, ORIGINAL_KEYS };
 
-    object = owningTask->spawnArg2.pointer;
-    list   = &_gPcMenuSettingList;
-    if (owningTask->state == 0) {
-        rows                            = pc_options_count(_gPcMenuCategory);
-        list->rowCallbacks              = _gPcMenuSettingRowCallbacks;
-        list->itemCount                 = rows;
-        list->visibleRowCount.unsignedValue = rows;
-        list->wrapNavigation            = 0;
-        list->rowHeight                 = PC_MENU_ROW_HEIGHT_PIXELS;
-        list->selectedItemIndex         = 0;
-        uiFitPanelToList(list, &object->panel);
-        list->flags = USER_INTERFACE_LIST_SHARED_ROW_CALLBACK;
-        // Columns: the widest label, then each row's widest choice, with
-        // "(restart)" after it on a row that may need one.
-        if (rows > ARRAY_SIZE(_gPcMenuRowChoiceWidth)) {
-            rows = ARRAY_SIZE(_gPcMenuRowChoiceWidth);
+static s32 _pcMenuOriginalRow(s32 index)
+{
+    if (!_gPcMenuPlaying || !_gPcMenuNative || index < 0 || index > 1) {
+        return -1;
+    }
+    switch (_gPcMenuCategory) {
+        case OPTION_AUDIO:    return index == 0 ? ORIGINAL_SOUND : ORIGINAL_MUSIC;
+        case OPTION_CONTROLS: return index == 0 ? ORIGINAL_PACE : ORIGINAL_KEYS;
+        case OPTION_GAMEPLAY: return index == 0 ? ORIGINAL_CURSOR : -1;
+        default:              return -1;
+    }
+}
+
+static const u8* _pcMenuPageTitle(void)
+{
+    return _gPcMenuAsk || _gPcMenuCategory == OPTION_ROOT ? _gPcQuestions[_gPcMenuAsk] :
+           pc_options_category(_gPcMenuCategory, 0);
+}
+
+static void _pcMenuPage(UiObject* object, s32 category, s32 ask, s32 selected)
+{
+    UiList* list = &_gPcMenuSettingList;
+    UiPanel* panel = &object->panel;
+    s32 rows, width, row, choice, labelWidth, maxWidth;
+    const u8* text;
+
+    if (ask) {
+        _gPcMenuQuestionRow = list->selectedItemIndex;
+    }
+    _gPcMenuAsk = ask;
+    _gPcMenuCategory = category;
+    memFillBytes(list, 0, sizeof(*list));
+    if (ask) {
+        rows = 2;
+        selected = 0; // "No" even when the native cursor memory is on.
+        width = 122;
+    } else if (category == OPTION_ROOT) {
+        rows = pc_options_categories() + 1 + _gPcMenuPlaying;
+        width = 164;
+    } else {
+        _gPcMenuHostRows = pc_options_count(category);
+        rows = _gPcMenuHostRows + 1; // Restore Defaults
+        while (_pcMenuOriginalRow(rows - _gPcMenuHostRows - 1) >= 0) {
+            rows++;
         }
-        restartWidth       = textMeasureLineWidth(pc_options_restart_text());
+        // Keep labels aligned, allowing space for translated choices and the
+        // restart suffix. The native sound and pace rows start at x=120.
         _gPcMenuCaretWidth = textMeasureLineWidth(_gPcMenuCaretLeft) + PC_MENU_CARET_GAP_PIXELS;
-        labelWidth         = 0;
-        rowWidth           = 0;
-        for (row = 0; row < rows; row++) {
-            width = textMeasureLineWidth(pc_options_label(_gPcMenuCategory, row));
-            if (labelWidth < width) {
+        labelWidth = 0;
+        maxWidth = 0;
+        for (row = 0; row < _gPcMenuHostRows && row < ARRAY_SIZE(_gPcMenuRowChoiceWidth); row++) {
+            width = textMeasureLineWidth(pc_options_label(category, row));
+            if (width > labelWidth) {
                 labelWidth = width;
             }
             _gPcMenuRowChoiceWidth[row] = 0;
-            for (choice = 0; (text = pc_options_choice(_gPcMenuCategory, row, choice)) != NULL; choice++) {
+            for (choice = 0; (text = pc_options_choice(category, row, choice)) != NULL; choice++) {
                 width = textMeasureLineWidth(text);
-                if (_gPcMenuRowChoiceWidth[row] < width) {
+                if (width > _gPcMenuRowChoiceWidth[row]) {
                     _gPcMenuRowChoiceWidth[row] = width;
                 }
             }
             width = 2 * _gPcMenuCaretWidth + _gPcMenuRowChoiceWidth[row];
-            if (pc_options_needs_restart(_gPcMenuCategory, row, 1)) {
-                width += 4 + restartWidth;
+            if (pc_options_needs_restart(category, row, 1)) {
+                width += 4 + textMeasureLineWidth(pc_options_restart_text());
             }
-            if (rowWidth < width) {
-                rowWidth = width;
-            }
-        }
-        // No wider than the screen (with the game's eight-pixel margins):
-        // a long translation first narrows the gap between the columns,
-        // then lets the choices overlap the labels' ends.
-        widest = DISPLAY_SCREEN_WIDTH - 2 * PC_MENU_SCREEN_MARGIN_PIXELS -
-                 (object->panel.bounds.rect.w - (object->panel.contentRight.signedValue - object->panel.contentLeft.signedValue));
-        gap = PC_MENU_COLUMN_GAP_PIXELS;
-        if (6 + labelWidth + gap + rowWidth + 6 > widest) {
-            gap = widest - (6 + labelWidth + rowWidth + 6);
-            if (gap < PC_MENU_COLUMN_GAP_MIN_PIXELS) {
-                gap = PC_MENU_COLUMN_GAP_MIN_PIXELS;
+            if (width > maxWidth) {
+                maxWidth = width;
             }
         }
-        _gPcMenuChoiceX = 6 + labelWidth + gap;
-        if (_gPcMenuChoiceX + rowWidth + 6 > widest) {
-            _gPcMenuChoiceX = widest - rowWidth - 6;
+        width = 268;
+        _gPcMenuChoiceX = labelWidth + 18;
+        if (_gPcMenuChoiceX < 138) {
+            _gPcMenuChoiceX = 138;
         }
-        uiSetPanelContentSize(&object->panel, _gPcMenuChoiceX + rowWidth + 6, 0);
-        object->panel.bounds.rect.x = -(object->panel.bounds.rect.w / 2);
-        object->panel.bounds.rect.y = -(object->panel.bounds.rect.h / 2);
-        _pcMenuFitTitle(&object->panel, pc_options_category(_gPcMenuCategory, 1));
-        owningTask->state = 1;
+        if (_gPcMenuChoiceX + maxWidth + 6 > width) {
+            _gPcMenuChoiceX = width - maxWidth - 6;
+        }
+    }
+    list->rowCallbacks = _gPcMenuSettingRowCallbacks;
+    list->itemCount = rows;
+    list->visibleRowCount.unsignedValue = rows;
+    list->rowHeight = rows > 10 ? 14 : (rows > 8 ? 15 : 17);
+    list->wrapNavigation = !ask;
+    uiFitPanelToList(list, panel);
+    list->flags = USER_INTERFACE_LIST_SHARED_ROW_CALLBACK;
+    list->selectedItemIndex = selected;
+    uiSetPanelContentSize(panel, width, 0);
+    panel->bounds.rect.x = -(panel->bounds.rect.w / 2);
+    panel->bounds.rect.y = -(panel->bounds.rect.h / 2) - (_gPcMenuNative && _gPcMenuPlaying ? (rows >= 12 ? 25 : 17) : 0);
+    _pcMenuFitTitle(panel, _pcMenuPageTitle());
+}
+
+static void _pcMenuDrawOptionRow(UiList* list, UiObject* object)
+{
+    static const u8* const help[] = {
+        (const u8*)"Adjust picture quality.",
+        (const u8*)"Adjust sound and volume.",
+        (const u8*)"Adjust the controls.",
+        (const u8*)"Change gameplay settings.",
+        (const u8*)"Choose which cheats to use."
+    };
+    s32 row = list->currentItemIndex;
+    s32 current = row == list->selectedItemIndex;
+    s32 original;
+    const u8* label;
+    const u8* hint;
+
+    if (_gPcMenuAsk) {
+        label = _gPcAnswers[row];
+        hint = _gPcMenuAsk == ASK_DEFAULTS ? (const u8*)"Reset only this category?" : (const u8*)"Unsaved progress will be lost.";
+    } else if (_gPcMenuCategory == OPTION_ROOT) {
+        if (row < pc_options_categories()) {
+            label = pc_options_category(row, 0);
+            hint = row < ARRAY_SIZE(help) ? help[row] : label;
+        } else if (row == pc_options_categories() && _gPcMenuPlaying) {
+            label = _gPcMenuToTitleText;
+            hint = (const u8*)"Return to the title screen.";
+        } else {
+            label = _gPcMenuQuitGameText;
+            hint = (const u8*)"Close the game.";
+        }
+    } else if (row < _gPcMenuHostRows) {
+        _pcMenuDrawSettingRow(list, object);
+        if (current && _gPcMenuNative) {
+            uiSetPromptText(pc_options_hint(_gPcMenuCategory, row), 0, 0);
+        }
+        return;
+    } else {
+        original = _pcMenuOriginalRow(row - _gPcMenuHostRows);
+        if (original >= 0) {
+            _gPcMenuOriginalRows[original](list, object);
+            return;
+        }
+        label = _gPcMenuDefaults;
+        hint = (const u8*)"Reset this category.";
+    }
+    textDrawUiLine(object, object->panel.contentLeft.signedValue + 6, list->rowTextY.signedValue,
+                   label, list->colorRgb, TEXT_DRAW_OUTLINED, TEXT_ALIGNMENT_LEFT);
+    if (current && _gPcMenuNative) {
+        uiSetPromptText(hint, 0, 0);
+    }
+    if (list->rowInputEnabled == USER_INTERFACE_LIST_ROW_ACTIVE &&
+        padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, gPadConfirmButtonMask)) {
+        _gPcMenuActivated = row;
+    }
+}
+
+static void _pcMenuResetCategory(void)
+{
+    McSaveData* save = &gMcSaveData[MEMORY_CARD_SAVE_LIVE];
+    pc_options_reset(_gPcMenuCategory);
+    if (!_gPcMenuNative || !_gPcMenuPlaying) {
+        return;
+    }
+    switch (_gPcMenuCategory) {
+        case OPTION_AUDIO:
+            save->state.soundMode = MEMORY_CARD_OPTION_SOUND_STEREO;
+            save->state.musicVolume = MEMORY_CARD_OPTION_MUSIC_FULL_VOLUME;
+            sndOutputSetStereo(SOUND_OUTPUT_STEREO);
+            midiApplyMusicVolume(MIDI_MUSIC_VOLUME_SAVED);
+            break;
+        case OPTION_CONTROLS:
+            save->state.buttonLayout = MEMORY_CARD_OPTION_BUTTON_LAYOUT_A;
+            save->state.moveMode = MEMORY_CARD_OPTION_MOVEMENT_WALK;
+            break;
+        case OPTION_GAMEPLAY:
+            save->state.cursorMode = MEMORY_CARD_OPTION_CURSOR_MEMORY;
+            break;
+    }
+}
+
+void pcOptionsUpdate(Task* task, UiListRowCallback* nativeRows)
+{
+    UiObject* object = task->spawnArg2.pointer;
+    UiObject* child;
+    s32 row, back, menu;
+
+    if (task->state == 0) {
+        _gPcMenuNative = nativeRows != NULL;
+        _gPcMenuOriginalRows = nativeRows;
+        _gPcMenuPlaying = _pcMenuCanQuitToTitle();
+        _pcMenuPage(object, OPTION_ROOT, ASK_NONE, 0);
+        task->state = 1;
     }
     object->result = USER_INTERFACE_RESULT_NONE;
-    uiDrawPanelLabel(&object->panel, (const char*)pc_options_category(_gPcMenuCategory, 1));
-    uiUpdateList(list, &object->panel);
-    if (object->panel.control.word == USER_INTERFACE_PANEL_ACTIVE &&
-        padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, gPadCancelButtonMask) != 0) {
-        sndEvtRequestScriptStart(SOUND_MENU_CANCEL, 0, 0);
-        object->result = USER_INTERFACE_RESULT_CONFIRM;
+    _gPcMenuActivated = -1;
+    uiDrawPanelLabel(&object->panel, (const char*)_pcMenuPageTitle());
+    uiUpdateList(&_gPcMenuSettingList, &object->panel);
+
+    back = pc_menu_requested();
+    if (back) {
+        pc_menu_taken();
     }
+    if (task->firstChild != NULL) {
+        child = task->firstChild->spawnArg2.pointer;
+        if (child->result == USER_INTERFACE_RESULT_CONFIRM || back) {
+            uiStartTreeClosing(child, child->owner);
+            object->panel.control.word = USER_INTERFACE_PANEL_ACTIVE;
+        } else if (child->result == USER_INTERFACE_RESULT_CANCEL) {
+            pc_options_save();
+            object->result = child->result;
+            _gPcMenuNative = 0;
+        }
+        return;
+    }
+    if (object->panel.control.word != USER_INTERFACE_PANEL_ACTIVE) {
+        return;
+    }
+    back = back || padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, gPadCancelButtonMask);
+    menu = padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, gPadMenuButtonMask);
+    row = _gPcMenuActivated;
+    // Change pages only after uiUpdateList has finished walking its rows.
+    if (!menu && !back && row < 0) {
+        return;
+    }
+    sndEvtRequestScriptStart(back || menu ? SOUND_MENU_CANCEL : SOUND_MENU_CONFIRM, 0, 0);
+    if (_gPcMenuAsk) {
+        if (!back && !menu && row == 1) {
+            if (_gPcMenuAsk == ASK_QUIT) {
+                pc_menu_quit();
+                return;
+            }
+            if (_gPcMenuAsk == ASK_TITLE) {
+                _gPcMenuNative = 0;
+                if (nativeRows) {
+                    gDisplayState.gameMode = DISPLAY_GAME_RESTART;
+                } else {
+                    _gPcMenuTitleRequested = 1;
+                    object->result = USER_INTERFACE_RESULT_CONFIRM;
+                }
+                return;
+            }
+            _pcMenuResetCategory();
+        }
+        _pcMenuPage(object, _gPcMenuCategory, ASK_NONE, _gPcMenuQuestionRow);
+    } else if (menu || back) {
+        if (_gPcMenuCategory != OPTION_ROOT) {
+            pc_options_save();
+            if (!menu) {
+                _pcMenuPage(object, OPTION_ROOT, ASK_NONE, _gPcMenuCategory);
+                return;
+            }
+        }
+        _gPcMenuNative = 0;
+        _gPcMenuOriginalRows = NULL;
+        object->resultValue = USER_INTERFACE_PANEL_ACTIVE;
+        object->result = menu ? USER_INTERFACE_RESULT_CANCEL : USER_INTERFACE_RESULT_CONFIRM;
+    } else if (_gPcMenuCategory != OPTION_ROOT) {
+        _pcMenuPage(object, _gPcMenuCategory, ASK_DEFAULTS, 0);
+    } else if (row < pc_options_categories()) {
+        _pcMenuPage(object, row, ASK_NONE, 0);
+    } else {
+        _pcMenuPage(object, OPTION_ROOT, row == pc_options_categories() && _gPcMenuPlaying ? ASK_TITLE : ASK_QUIT, 0);
+    }
+}
+
+static void _pcMenuUpdateSettingsTask(Task* task)
+{
+    pcOptionsUpdate(task, NULL);
 }
 
 /// The settings panel's recipe: a titled panel, sized on its first update.
@@ -483,19 +561,6 @@ static void _pcMenuOpenSave(void)
     _gPcMenuState = PC_MENU_SAVE;
 }
 
-static void _pcMenuOpenConfirm(s32 state)
-{
-    u8* labels[2];
-
-    // No first, as the safe choice.
-    labels[0] = _gPcMenuNoText;
-    labels[1] = _gPcMenuYesText;
-    _pcMenuOpenDialog(state == PC_MENU_CONFIRM_TITLE ? _gPcMenuTitleTitle : _gPcMenuQuitTitle, labels, 2, 0);
-    _gPcMenuState = state;
-}
-
-/// Whether the game's frames are ones the menu's can stand in for: the game
-/// loop's own, at 320x240.
 static s32 _pcMenuAvailable(void)
 {
     return gDisplayState.displayOwner == DISPLAY_OWNER_GAME_LOOP && gDisplayState.height == DISPLAY_SCREEN_HEIGHT;
@@ -508,7 +573,7 @@ static s32 _pcMenuCanOpen(s32 blocked)
     return !blocked && _pcMenuAvailable() && gCdCmdQueue.paceToSceneTiming == 0;
 }
 
-static void _pcMenuOpen(void)
+static void _pcMenuOpen(s32 save)
 {
     RECT area;
 
@@ -525,79 +590,15 @@ static void _pcMenuOpen(void)
     _gPcMenuTasks.prev = &_gPcMenuTasks;
     pcUiSaveState();
     sndEvtRequestScriptDuckAcquire();
-    _gPcMenuCategory = 0;
-    _gPcMenuThen = PC_MENU_THEN_NOTHING;
-    _pcMenuOpenPause();
-}
-
-/// After a dialog's answer: what to do once it has closed.
-static void _pcMenuAnswer(s32 result)
-{
-    switch (_gPcMenuState) {
-        case PC_MENU_PAUSE:
-            _gPcMenuThen = result > 0 ? _gPcMenuPauseRows[result - 1] : PC_MENU_THEN_RESUME;
-            break;
-        case PC_MENU_CONFIRM_TITLE:
-            _gPcMenuThen = result == 2 ? PC_MENU_THEN_TITLE : PC_MENU_THEN_PAUSE;
-            break;
-        case PC_MENU_CONFIRM_QUIT:
-            _gPcMenuThen = result == 2 ? PC_MENU_THEN_QUIT : PC_MENU_THEN_PAUSE;
-            break;
-        case PC_MENU_CATEGORIES:
-            if (result > 0) {
-                _gPcMenuCategory = result - 1;
-                _gPcMenuThen     = PC_MENU_THEN_SETTINGS;
-            } else {
-                _gPcMenuThen = PC_MENU_THEN_PAUSE;
-            }
-            break;
+    if (save) {
+        _pcMenuOpenSave();
+    } else {
+        _pcMenuOpenSettings();
     }
-    _gPcMenuDialog = NULL;
 }
 
-/// Once the dialogs have closed: the next one, or back to the game.
 static void _pcMenuAfterClosing(void)
 {
-    s32 then;
-
-    then         = _gPcMenuThen;
-    _gPcMenuThen = PC_MENU_THEN_NOTHING;
-    switch (then) {
-        case PC_MENU_THEN_PAUSE:
-            _pcMenuOpenPause();
-            return;
-        case PC_MENU_THEN_CONFIRM_TITLE:
-            _pcMenuOpenConfirm(PC_MENU_CONFIRM_TITLE);
-            return;
-        case PC_MENU_THEN_CATEGORIES:
-            _pcMenuOpenCategories();
-            return;
-        case PC_MENU_THEN_SETTINGS:
-            _pcMenuOpenSettings();
-            if (_gPcMenuPanel != NULL) {
-                return;
-            }
-            break;
-        case PC_MENU_THEN_CONFIRM_QUIT:
-            if (pc_menu_confirms_quit()) {
-                _pcMenuOpenConfirm(PC_MENU_CONFIRM_QUIT);
-                return;
-            }
-            pc_menu_quit();
-            return;
-        case PC_MENU_THEN_QUIT:
-            pc_menu_quit();
-            return;
-        case PC_MENU_THEN_TITLE:
-            _gPcMenuTitleRequested = 1;
-            break;
-        case PC_MENU_THEN_SAVE:
-            _pcMenuOpenSave();
-            if (_gPcMenuSave != NULL) {
-                return;
-            }
-            break;
-    }
     // Back to the game: its dialogs as they were, its sound, and no button
     // the menu took reaching it.
     pcUiRestoreState();
@@ -652,22 +653,37 @@ s32 pcMenuFrame(s32 blocked)
     // moment's block aside): elsewhere the host asks to quit at once.
     pc_menu_available(_pcMenuAvailable());
     if (_gPcMenuState == PC_MENU_CLOSED) {
-        if (!pc_menu_requested() || !_pcMenuCanOpen(blocked)) {
+        // Esc is Back in a native Option task. Never stack two Option panels.
+        if (_gPcMenuNative) {
             return 0;
         }
-        pc_menu_taken();
-        _pcMenuOpen();
-    } else if (pc_menu_requested()) {
-        // Esc again: as the dialog's Cancel.
-        pc_menu_taken();
-        if (_gPcMenuSave != NULL) {
-            // The save answers for itself (the card may be busy).
-        } else if (_gPcMenuDialog != NULL) {
-            uiStartTreeClosing(_gPcMenuDialog, NULL);
-            _pcMenuAnswer(-1);
-        } else if (_gPcMenuPanel != NULL) {
-            _gPcMenuPanel->result = USER_INTERFACE_RESULT_CONFIRM;
+        if (gPcGameMenuOpen && pc_menu_requested()) {
+            pc_menu_taken();
+            gPadStates[0].pressedButtons |= gPadCancelButtonMask;
+            return 0;
         }
+        if (_gPcMenuSaveRequested && !gPcGameMenuOpen) {
+            // After Exit the field may need several frames to restore its
+            // resources. Only accept a fresh check from the restored player.
+            if (!pc_save_anywhere_enabled() || ++_gPcMenuSaveWait > 60 || !_pcMenuCanQuitToTitle()) {
+                _gPcMenuSaveRequested = 0;
+            } else if (_pcMenuCanSave() && _pcMenuCanOpen(blocked) && gDisplayState.pendingMode == DISPLAY_MODE_NONE) {
+                _gPcMenuSaveRequested = 0;
+                pc_menu_taken();
+                _pcMenuOpen(1);
+            }
+            if (_gPcMenuState == PC_MENU_CLOSED) {
+                return 0;
+            }
+        } else {
+            if (!pc_menu_requested() || !_pcMenuCanOpen(blocked)) {
+                return 0;
+            }
+            pc_menu_taken();
+            _pcMenuOpen(0);
+        }
+    } else if (_gPcMenuSave != NULL && pc_menu_requested()) {
+        pc_menu_taken(); // The card dialog handles its own cancellation.
     }
 
     // A frame of the menu's own: the buffers' other half, as the game's
@@ -684,24 +700,17 @@ s32 pcMenuFrame(s32 blocked)
     taskExecList(&_gPcMenuTasks);
     taskSetActiveList(previous);
 
-    if (_gPcMenuDialog != NULL && _gPcMenuRequest.result != 0) {
-        _pcMenuAnswer(_gPcMenuRequest.result);
-    }
-    // The settings panel closed: its settings written, back to the categories.
-    if (_gPcMenuPanel != NULL && _gPcMenuPanel->result == USER_INTERFACE_RESULT_CONFIRM) {
-        pc_options_save();
+    if (_gPcMenuPanel != NULL && _gPcMenuPanel->result != USER_INTERFACE_RESULT_NONE) {
         uiStartTreeClosing(_gPcMenuPanel, NULL);
         _gPcMenuPanel = NULL;
-        _gPcMenuThen  = PC_MENU_THEN_CATEGORIES;
     }
     // The save answered (saved or not): back to the game.
     if (_gPcMenuSave != NULL && (_gPcMenuSave->result == USER_INTERFACE_RESULT_CONFIRM || _gPcMenuSave->result == USER_INTERFACE_RESULT_CANCEL)) {
         uiStartTreeClosing(_gPcMenuSave, NULL);
         _gPcMenuSave = NULL;
         _gPcMenuSaveDone();
-        _gPcMenuThen = PC_MENU_THEN_RESUME;
     }
-    if (_gPcMenuDialog == NULL && _gPcMenuPanel == NULL && _gPcMenuSave == NULL && _gPcMenuTasks.next == NULL) {
+    if (_gPcMenuPanel == NULL && _gPcMenuSave == NULL && _gPcMenuTasks.next == NULL) {
         _pcMenuAfterClosing();
     }
 
@@ -716,7 +725,22 @@ s32 pcMenuFrame(s32 blocked)
 const u8* const* pcMenuTexts(s32* count)
 {
     static const u8* const texts[] = {
-        _gPcMenuPauseTitle, _gPcMenuResumeText, _gPcMenuSaveText, _gPcMenuOptionsText, gPcTextMovedToBox, gPcTextQuantity, gPcTextSetNumber, gPcTextLevel, _gPcMenuToTitleText, _gPcMenuQuitGameText, _gPcMenuTitleTitle, _gPcMenuQuitTitle, _gPcMenuNoText, _gPcMenuYesText,
+        (const u8*)"Adjust picture quality.",
+        (const u8*)"Adjust sound and volume.",
+        (const u8*)"Adjust the controls.",
+        (const u8*)"Change gameplay settings.",
+        (const u8*)"Choose which cheats to use.",
+        (const u8*)"Reset only this category?",
+        (const u8*)"Unsaved progress will be lost.",
+        (const u8*)"Return to the title screen.",
+        (const u8*)"Close the game.",
+        (const u8*)"Reset this category.",
+        (const u8*)"Save your progress.",
+        (const u8*)"Default pace",
+        (const u8*)"Option",
+        _gPcMenuSaveText, gPcTextMovedToBox, gPcTextQuantity, gPcTextSetNumber, gPcTextLevel,
+        _gPcMenuToTitleText, _gPcMenuQuitGameText, _gPcMenuDefaults,
+        (const u8*)"No", (const u8*)"Yes", (const u8*)"Return to Title?", (const u8*)"Quit Game?", (const u8*)"Restore Defaults?",
     };
 
     *count = ARRAY_SIZE(texts);
@@ -727,9 +751,81 @@ s32 pcMenuTakeTitleRequest(void)
 {
     s32 requested;
 
+    // The held-frame task must finish restoring its state before soft reset.
+    if (_gPcMenuState != PC_MENU_CLOSED) {
+        return 0;
+    }
     requested              = _gPcMenuTitleRequested;
     _gPcMenuTitleRequested = 0;
     return requested;
+}
+
+// Capture field eligibility separately from the opt-in. Cheats can change
+// while the player is inside this same inventory.
+void pcMenuEnterInventory(void)
+{
+    _gPcMenuCanSaveHere = _pcMenuCanSave();
+    _gPcMenuSaveRequested = 0;
+}
+
+static void _pcDrawSave(UiList* list, UiObject* object)
+{
+    TextDrawReq request;
+    request.x = object->panel.contentOriginX.unsignedValue + list->rowTextX.unsignedValue;
+    request.y = object->panel.contentOriginY.unsignedValue + list->rowTextY.unsignedValue;
+    request.otIndex = object->panel.otIndex.signedValue + 1;
+    request.colorRgb = list->colorRgb;
+    request.glyphTable = TEXT_GLYPH_TABLE_SMALL;
+    request.alignment = TEXT_ALIGNMENT_LEFT;
+    request.drawMode = TEXT_DRAW_FILL_ONLY;
+    textDrawString(&request, _gPcMenuSaveText);
+    if (list->rowInputEnabled == USER_INTERFACE_LIST_ROW_ACTIVE) {
+        uiSetPromptText((const u8*)"Save your progress.", 0, 0);
+        if (padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, gPadConfirmButtonMask) &&
+            _gPcMenuCanSaveHere && pc_save_anywhere_enabled()) {
+            _gPcMenuSaveRequested = 1;
+            _gPcMenuSaveWait = 0;
+            _gPcMenuSavePrepare = NULL;
+            object->result = USER_INTERFACE_RESULT_CANCEL;
+        }
+    }
+}
+
+// The original six callbacks live in the gameplay overlay. Keep its table
+// intact and borrow a seven-row copy only while Save is visible.
+void pcMenuConfigureInventory(UiList* list, UiPanel* panel, s32 initial)
+{
+    static UiListRowCallback expanded[7];
+    static UiListRowCallback* original;
+    s32 i;
+    s32 selected;
+    s32 count = _gPcMenuCanSaveHere && pc_save_anywhere_enabled() ? 7 : 6;
+    if (!initial && list->itemCount == count) {
+        return;
+    }
+    if (list->rowCallbacks != expanded) {
+        original = list->rowCallbacks;
+    }
+    selected = list->selectedItemIndex;
+    if (selected == list->itemCount - 1 || selected >= count) {
+        selected = count - 1;
+    }
+    if (count == 7) {
+        for (i = 0; i < 5; ++i) {
+            expanded[i] = original[i];
+        }
+        expanded[5] = _pcDrawSave;
+        expanded[6] = original[5];
+        list->rowCallbacks = expanded;
+    } else {
+        list->rowCallbacks = original;
+    }
+    list->itemCount = count;
+    list->visibleRowCount.unsignedValue = count;
+    uiFitPanelToList(list, panel);
+    if (!initial || gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.cursorMode == MEMORY_CARD_OPTION_CURSOR_MEMORY) {
+        list->selectedItemIndex = selected;
+    }
 }
 
 void pcMenuAllowSave(void (*prepare)(void), void (*done)(void))

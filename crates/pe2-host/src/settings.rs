@@ -1,4 +1,4 @@
-//! The settings the pause menu's Options change while the game runs (the
+//! The settings the Option menu changes while the game runs (the
 //! fork's src/main/pc/menu.c draws them in the game's own panels): each with
 //! its label, choices, place in pe2.toml and current value, which the code
 //! that uses it reads here instead of from config.rs. Most take effect at
@@ -151,7 +151,7 @@ const DEFS: &[Def] = &[
     Def {
         id: Id::Widescreen,
         category: 0,
-        label: "Widescreen 16:9",
+        label: "Widescreen",
         section: "video",
         key: "widescreen",
         choices: ON_OFF,
@@ -181,7 +181,7 @@ const DEFS: &[Def] = &[
     Def {
         id: Id::Volume,
         category: 1,
-        label: "Volume",
+        label: "Master volume",
         section: "audio",
         key: "volume",
         choices: &[
@@ -203,7 +203,7 @@ const DEFS: &[Def] = &[
     Def {
         id: Id::Movement,
         category: 2,
-        label: "Movement",
+        label: "Control style",
         section: "input",
         key: "movement",
         choices: &[("Tank", Value::Str("tank")), ("Modern", Value::Str("modern"))],
@@ -271,8 +271,18 @@ const DEFS: &[Def] = &[
         live: true,
     },
     Def {
+        id: Id::SaveAnywhere,
+        category: 4,
+        label: "Save Anywhere",
+        section: "gameplay",
+        key: "save_anywhere",
+        choices: ON_OFF,
+        default: 0,
+        live: true,
+    },
+    Def {
         id: Id::UnifiedBoxes,
-        category: 3,
+        category: 4,
         label: "Unified item boxes",
         section: "gameplay",
         key: "unified_boxes",
@@ -282,7 +292,7 @@ const DEFS: &[Def] = &[
     },
     Def {
         id: Id::BiggerInventory,
-        category: 3,
+        category: 4,
         label: "Bigger inventory",
         section: "gameplay",
         key: "bigger_inventory",
@@ -292,7 +302,7 @@ const DEFS: &[Def] = &[
     },
     Def {
         id: Id::FullToBox,
-        category: 3,
+        category: 4,
         label: "Full inventory to box",
         section: "gameplay",
         key: "full_to_box",
@@ -302,20 +312,10 @@ const DEFS: &[Def] = &[
     },
     Def {
         id: Id::StackItems,
-        category: 3,
+        category: 4,
         label: "Stack items",
         section: "gameplay",
         key: "stack_items",
-        choices: ON_OFF,
-        default: 0,
-        live: true,
-    },
-    Def {
-        id: Id::SaveAnywhere,
-        category: 3,
-        label: "Save anywhere",
-        section: "gameplay",
-        key: "save_anywhere",
         choices: ON_OFF,
         default: 0,
         live: true,
@@ -518,6 +518,7 @@ pub fn texts() -> Vec<&'static str> {
     out.extend(CATEGORIES.iter().map(|c| leak(&c.to_uppercase())));
     for d in DEFS {
         out.push(d.label);
+        out.push(hint(d.id));
         out.extend(d.choices.iter().map(|c| c.0));
     }
     let mut seen = std::collections::HashSet::new();
@@ -595,6 +596,41 @@ pub extern "C" fn pc_options_change(category: i32, row: i32, delta: i32) {
     state().now[i].store(next as usize, Ordering::Relaxed);
 }
 
+fn hint(id: Id) -> &'static str {
+    match id {
+        Id::SaveAnywhere => "Show Save when safe.",
+        Id::BiggerInventory => "Carry up to 30 items.",
+        Id::FullToBox => "Needs Unified item boxes.",
+        Id::StackItems => "Stack identical medicines.",
+        Id::UnifiedBoxes => "Share items across boxes.",
+        Id::Scale | Id::HdFonts => "Restart to apply changes.",
+        _ => "Change with Left or Right.",
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pc_options_hint(category: i32, row: i32) -> *const u8 {
+    let _g = crate::runtime::irq::guard();
+    let Some(&i) = rows(category).get(row as usize) else { return std::ptr::null() };
+    text(hint(DEFS[i].id))
+}
+
+/// Reset just the open category. The native save has its own per-page fields.
+#[unsafe(no_mangle)]
+pub extern "C" fn pc_options_reset(category: i32) {
+    let _g = crate::runtime::irq::guard();
+    for i in rows(category) {
+        state().now[i].store(DEFS[i].default, Ordering::Relaxed);
+    }
+}
+
+/// Check the actual opt-in, never a replay's recorded input options.
+#[unsafe(no_mangle)]
+pub extern "C" fn pc_save_anywhere_enabled() -> i32 {
+    let _g = crate::runtime::irq::guard();
+    i32::from(flag(Id::SaveAnywhere))
+}
+
 /// Writes the settings into pe2.toml (a category's panel closed).
 #[unsafe(no_mangle)]
 pub extern "C" fn pc_options_save() {
@@ -633,6 +669,31 @@ fn save() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn save_anywhere_is_opt_in_and_shares_the_launcher_key() {
+        let (i, d) = def(Id::SaveAnywhere);
+        assert_eq!(CATEGORIES[d.category], "Cheats");
+        assert_eq!(rows(4).first(), Some(&i));
+        assert_eq!((d.section, d.key), ("gameplay", "save_anywhere"));
+        assert!(matches!(d.choices[d.default].1, Value::Bool(false)));
+        assert_eq!(DEFS.iter().filter(|s| s.key == d.key).count(), 1);
+    }
+
+    #[test]
+    fn inventory_cheats_keep_their_existing_launcher_keys() {
+        for (id, key) in [
+            (Id::UnifiedBoxes, "unified_boxes"),
+            (Id::BiggerInventory, "bigger_inventory"),
+            (Id::FullToBox, "full_to_box"),
+            (Id::StackItems, "stack_items"),
+        ] {
+            let (_, d) = def(id);
+            assert_eq!(CATEGORIES[d.category], "Cheats");
+            assert_eq!((d.section, d.key), ("gameplay", key));
+            assert!(matches!(d.choices[d.default].1, Value::Bool(false)));
+        }
+    }
 
     /// Every setting has choices and a default among them, and every
     /// category rows.

@@ -7,12 +7,11 @@
 
 [general]
 # The language of the launcher and of PE2PC's own screens in the game (the
-# pause menu and its Options): "en", "pt", "fr", "es", "de", "it" or "zh"
+# Option menu): "en", "pt", "fr", "es", "de", "it" or "zh"
 # (Simplified Chinese: the launcher only for now; the game's screens stay in
 # English). A mod's translation of them wins.
 # language = "en"
-# The pause menu's Quit game (Esc) asks first (No is the default); false
-# quits at once.
+# Confirm closing the window. Quit Game in Option always asks first.
 # confirm_exit = true
 # Discord shows the game while it runs: where the player is, their EXP and
 # BP, and for how long (nothing happens without Discord running).
@@ -95,9 +94,6 @@ scale = 4
 # launcher's Controls screen lists it.
 # controller = "auto"
 # vibration = true
-# Pause shortcut: "start_select", "l3_r3", "touchpad" (native DualSense click)
-# or "off" (Esc only).
-# menu_button = "start_select"
 # How far L2 and R2 go before they count as pressed, in percent of their
 # travel (15 to 95). 15 is a light press; raise it if one presses by itself.
 # trigger_press = 15
@@ -130,7 +126,7 @@ scale = 4
 # slot2 = "memcards/pe2_card2.mcd"
 
 [gameplay]
-# These options are also in the pause menu under Options > Gameplay.
+# These options are also under Option > Gameplay or Option > Cheats.
 # Camera changes load their pictures as fast as the PC can, instead of at
 # the console's disc and decoder speed (about 0.17 s instead of 0.5 s).
 # fast_camera_changes = true
@@ -157,9 +153,8 @@ scale = 4
 # 10 in one space; each use takes one, a move takes the whole stack.
 # Turned off again, stacks stay until used up.
 # stack_items = false
-# The pause menu has Save, as a telephone saves, while the player is free
-# to save: exploring, not in a battle, a scene or a menu. A load starts
-# where the save was made.
+# Option > Cheats > Save anywhere adds Save above Exit in the status
+# menu during safe exploration. Telephone saves always work as usual.
 # save_anywhere = false
 
 [cheats]

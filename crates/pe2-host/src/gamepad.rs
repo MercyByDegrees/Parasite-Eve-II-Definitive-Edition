@@ -243,43 +243,17 @@ pub fn start() {
     std::thread::Builder::new().name("gamepad".into()).spawn(run).expect("spawn gamepad thread");
 }
 
-// Require a release before accepting a click on first connection or
-// reconnection. A held switch must not immediately close the menu.
-fn touchpad_press(previous: &mut Option<bool>, current: Option<bool>) -> bool {
-    let pressed = *previous == Some(false) && current == Some(true);
-    *previous = current;
-    pressed
-}
-
-#[test]
-fn one_menu_request_per_touchpad_click() {
-    let mut last = None;
-    for (state, want) in [
-        (Some(true), false), (Some(false), false), (Some(true), true),
-        (Some(true), false), (None, false), (Some(true), false),
-        (Some(false), false), (Some(true), true),
-    ] {
-        assert_eq!(touchpad_press(&mut last, state), want);
-    }
-}
-
 fn run_native() {
-    let mut last_click = None;
     let map = crate::controls::gamepad();
-    let mut menu = Menu::new();
     let limit = trigger_limit();
     let left = walk_run().map(|w| (w, 0.0));
     let mut triggers = [Trigger::AT_ZERO; 2];
     loop {
         let sample = crate::dualsense::sample_with_click();
-        if touchpad_press(&mut last_click, sample.map(|(_, click)| click)) && menu.touchpad {
-            // Like the pause chord, never ask Windows to quit during an FMV.
-            crate::pause_menu::ask();
-        }
         let pad = sample.map(|(pad, _)| pad);
         let (l2, r2) = pad.map_or((0., 0.), |p| p.triggers());
         let held = [triggers[0].update(l2, limit), triggers[1].update(r2, limit)];
-        publish(&map, &mut menu, left, pad.map(|p| {
+        publish(&map, left, pad.map(|p| {
             (move |b| by_trigger(b, held).unwrap_or_else(|| p.is_pressed(b)), move |a| p.value(a))
         }));
         std::thread::sleep(Duration::from_millis(4));
@@ -306,7 +280,6 @@ fn run() {
     };
     let map = crate::controls::gamepad();
     let wanted = wanted();
-    let mut menu = Menu::new();
     let mut active: Option<GamepadId> = None;
     let limit = trigger_limit();
     let points = walk_run();
@@ -346,7 +319,7 @@ fn run() {
         let pressed = move |p: gilrs::Gamepad, b| by_trigger(b, held).unwrap_or_else(|| p.is_pressed(b));
         let dead = pad.and_then(|p| p.deadzone(p.axis_code(Axis::LeftStickX)?)).unwrap_or(0.0);
         let left = points.map(|w| (w, dead));
-        publish(&map, &mut menu, left, pad.map(|p| (move |b| pressed(p, b), move |a| p.value(a))));
+        publish(&map, left, pad.map(|p| (move |b| pressed(p, b), move |a| p.value(a))));
 
         let want = rumble_wanted();
         if want != rumble.0 {
@@ -367,48 +340,10 @@ fn wanted() -> Option<&'static str> {
 }
 
 /// The vibration asked for, unless the setting is off (it may change at
-/// any time, from the pause menu's Options).
+/// any time, from the Option menu).
 fn rumble_wanted() -> u32 {
     let vibration = crate::settings::flag(crate::settings::Id::Vibration);
     if vibration { RUMBLE.load(Ordering::SeqCst) } else { 0 }
-}
-
-/// The buttons held together for the pause menu ([input] menu_button:
-/// "start_select", the default, "l3_r3", "touchpad" or "off"). Not Guide: Steam keeps
-/// it to itself on the Steam Deck, and Windows for its Game Bar.
-struct Menu {
-    touchpad: bool,
-    combo: Option<[Button; 2]>,
-    /// The buttons are held (and kept from the game).
-    held: bool,
-}
-
-impl Menu {
-    fn new() -> Menu {
-        Self::binding(crate::config::get().input.menu_button.as_deref(), wanted() == Some(crate::dualsense::NAME))
-    }
-
-    fn binding(setting: Option<&str>, native: bool) -> Menu {
-        let touchpad = setting == Some("touchpad") && native;
-        let combo = match setting {
-            Some("touchpad") if native => None,
-            Some("off") => None,
-            Some("l3_r3") => Some([Button::LeftThumb, Button::RightThumb]),
-            _ => Some([Button::Start, Button::Select]),
-        };
-        Menu { touchpad, combo, held: false }
-    }
-}
-
-#[test]
-fn native_touchpad_is_an_exclusive_pause_binding() {
-    let m = Menu::binding(Some("touchpad"), true);
-    assert!(m.touchpad && m.combo.is_none());
-    for s in [None, Some("off"), Some("start_select"), Some("l3_r3")] {
-        assert!(!Menu::binding(s, true).touchpad);
-    }
-    assert_eq!(Menu::binding(Some("touchpad"), false).combo, Menu::binding(None, false).combo);
-    assert!(Menu::binding(Some("off"), true).combo.is_none());
 }
 
 /// [input] stick_walk and stick_run.
@@ -419,24 +354,18 @@ fn walk_run() -> Option<WalkRun> {
 
 /// Port 1's controller, by its buttons and sticks, or none. `left` as in
 /// stick_bytes, for modern movement (which may change at any time, from the
-/// pause menu's Options).
+/// Option menu).
 fn publish(
     map: &[(Button, u16)],
-    menu: &mut Menu,
     left: Option<(WalkRun, f32)>,
     pad: Option<(impl Fn(Button) -> bool, impl Fn(Axis) -> f32)>,
 ) {
     let left = left.filter(|_| crate::controls::modern_movement());
-    let combo = menu.combo.filter(|c| pad.as_ref().is_some_and(|(pressed, _)| c.iter().all(|&b| pressed(b))));
-    if combo.is_some() && !menu.held {
-        crate::pause_menu::ask();
-    }
-    menu.held = combo.is_some();
     match pad {
         Some((pressed, value)) => {
             let held = map
                 .iter()
-                .filter(|(b, _)| pressed(*b) && !combo.is_some_and(|c| c.contains(b)))
+                .filter(|(b, _)| pressed(*b))
                 .fold(0, |a, (_, bit)| a | bit);
             let sticks = stick_bytes(value, left);
             BUTTONS.store(held, Ordering::SeqCst);
@@ -457,7 +386,6 @@ fn publish(
 fn run_xinput(x: &XInput) {
     let map = crate::controls::gamepad();
     let wanted = wanted();
-    let mut menu = Menu::new();
     let limit = trigger_limit();
     let points = walk_run();
     let mut triggers = [Trigger::AT_ZERO; 2];
@@ -491,7 +419,7 @@ fn run_xinput(x: &XInput) {
         let held = [triggers[0].update(l2, limit), triggers[1].update(r2, limit)];
         let pressed = move |p: Pad, b| by_trigger(b, held).unwrap_or_else(|| p.is_pressed(b));
         let left = points.map(|w| (w, 0.0));
-        publish(&map, &mut menu, left, pad.map(|p| (move |b| pressed(p, b), move |a| p.value(a))));
+        publish(&map, left, pad.map(|p| (move |b| pressed(p, b), move |a| p.value(a))));
 
         let want = rumble_wanted();
         if (want, active) != rumble {

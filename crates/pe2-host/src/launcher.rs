@@ -429,12 +429,12 @@ const GAMEPLAY: [(&str, &str, &str); 9] = [
     ("bigger_inventory", "Bigger inventory (30)", "Inventário maior (30)"),
     ("full_to_box", "Full inventory to the box", "Inventário cheio vai pro baú"),
     ("stack_items", "Stack identical items", "Empilhar itens iguais"),
-    ("save_anywhere", "Save anywhere (pause menu)", "Salvar em qualquer lugar (pausa)"),
+    ("save_anywhere", "Save Anywhere", "Salvar em qualquer lugar"),
 ];
 
 /// GAMEPLAY's groups: a title (English, Portuguese) and how many options.
-const GAMEPLAY_CARDS: [(&str, &str, usize); 3] =
-    [("Faster play", "Jogo mais rápido", 4), ("Items and boxes", "Itens e baús", 4), ("Saving", "Salvar", 1)];
+const GAMEPLAY_CARDS: [(&str, &str, usize); 2] =
+    [("Gameplay", "Jogabilidade", 4), ("Cheats", "Trapaças", 5)];
 
 /// pe2.toml's options, as the launcher edits them.
 #[derive(Clone)]
@@ -473,8 +473,6 @@ struct Settings {
     /// Player 1's controller by name; empty: the one last used.
     controller: String,
     vibration: bool,
-    /// [input] menu_button: "start_select", "l3_r3", "touchpad" or "off".
-    menu_button: String,
     /// [input] trigger_press, 15-95 percent.
     trigger_press: i64,
     /// [input] stick_walk and stick_run, percent; 0: the game's own.
@@ -568,10 +566,6 @@ impl Settings {
                 .unwrap_or("")
                 .to_string(),
             vibration: flag("input", "vibration", true),
-            menu_button: match get("input", "menu_button").and_then(|v| v.as_str()) {
-                Some(m @ ("l3_r3" | "touchpad" | "off")) => m.to_string(),
-                _ => "start_select".to_string(),
-            },
             trigger_press: get("input", "trigger_press")
                 .and_then(|v| v.as_integer())
                 .unwrap_or(crate::gamepad::TRIGGER_PRESS)
@@ -666,7 +660,6 @@ impl Settings {
         doc["video"]["hide_cursor"] = value(self.hide_cursor);
         doc["input"]["controller"] = value(if self.controller.is_empty() { "auto" } else { self.controller.as_str() });
         doc["input"]["vibration"] = value(self.vibration);
-        doc["input"]["menu_button"] = value(self.menu_button.as_str());
         doc["input"]["trigger_press"] = value(self.trigger_press);
         doc["input"]["stick_walk"] = value(self.stick_walk);
         doc["input"]["stick_run"] = value(self.stick_run);
@@ -1491,19 +1484,14 @@ impl Launcher {
     fn gameplay(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
         ui.label(lang.t(
-            "You can also change these settings in the pause menu under Options > Gameplay.",
-            "Você também pode mudar estes ajustes no menu de pausa em Opções > Gameplay.",
+            "These settings are also in the game's Option menu under Gameplay and Cheats.",
+            "Estes ajustes também estão em Opções, em Jogabilidade e Trapaças.",
         ));
         ui.add_space(8.0);
-        // The first two side by side, the rest below.
         ui.columns(2, |cols| {
             self.gameplay_card(&mut cols[0], 0);
             self.gameplay_card(&mut cols[1], 1);
         });
-        for n in 2..GAMEPLAY_CARDS.len() {
-            ui.add_space(12.0);
-            self.gameplay_card(ui, n);
-        }
         ui.add_space(6.0);
         ui.label(
             egui::RichText::new(lang.t(
@@ -1551,7 +1539,7 @@ impl Launcher {
                     self.focus.checkbox(
                         ui,
                         &mut self.edit.confirm_exit,
-                        lang.t("Ask before quitting the game", "Perguntar antes de sair do jogo"),
+                        lang.t("Ask before closing the window", "Perguntar antes de fechar a janela"),
                         true,
                     );
                     self.focus.checkbox(
@@ -1779,23 +1767,6 @@ impl Launcher {
                             lang.t("L2/R2 press at", "L2/R2 acionam em"),
                             &mut self.edit.trigger_press,
                             &travel,
-                            true,
-                        );
-                        let mut menus = vec![
-                            ("start_select".to_string(), "Start + Select".to_string()),
-                            ("l3_r3".to_string(), "L3 + R3".to_string()),
-                        ];
-                        if native {
-                            menus.push(("touchpad".into(), lang.t("DualSense Touchpad Click", "Clique no touchpad DualSense").into()));
-                        } else if self.edit.menu_button == "touchpad" {
-                            self.edit.menu_button = "start_select".into();
-                        }
-                        menus.push(("off".into(), lang.t("Off", "Desligado").into()));
-                        self.focus.choice(
-                            ui,
-                            lang.t("Pause menu", "Menu de pausa"),
-                            &mut self.edit.menu_button,
-                            &menus,
                             true,
                         );
                     });
@@ -2367,6 +2338,14 @@ mod tests {
     }
 
     #[test]
+    fn launcher_matches_the_gameplay_and_cheats_pages() {
+        assert_eq!(GAMEPLAY_CARDS[1].0, "Cheats");
+        assert_eq!(GAMEPLAY_CARDS.iter().map(|c| c.2).sum::<usize>(), GAMEPLAY.len());
+        let cheats: Vec<_> = GAMEPLAY[GAMEPLAY_CARDS[0].2..].iter().map(|s| s.0).collect();
+        assert_eq!(cheats, ["unified_boxes", "bigger_inventory", "full_to_box", "stack_items", "save_anywhere"]);
+    }
+
+    #[test]
     fn first_run_enhancements_respect_saved_choices() {
         let mut doc: toml_edit::DocumentMut = EXAMPLE.parse().unwrap();
         let mut s = Settings::load(&doc);
@@ -2398,14 +2377,15 @@ mod tests {
     }
 
     #[test]
-    fn touchpad_shortcut_round_trip() {
+    fn leaves_the_legacy_shortcut_untouched() {
         let mut doc: toml_edit::DocumentMut = EXAMPLE.parse().unwrap();
         let mut s = Settings::load(&doc);
         s.controller = crate::dualsense::NAME.into();
-        s.menu_button = "touchpad".into();
+        doc["input"]["menu_button"] = toml_edit::value("touchpad");
         s.store(&mut doc);
         let saved = Settings::load(&doc);
-        assert_eq!(saved.menu_button, "touchpad");
+        assert_eq!(doc["input"]["menu_button"].as_str(), Some("touchpad"));
+        let _: crate::config::Config = toml::from_str(&doc.to_string()).unwrap();
         assert_eq!(saved.controller, crate::dualsense::NAME);
     }
 
@@ -2490,7 +2470,6 @@ mod tests {
         s.cards = ["cards/one.mcd".into(), "cards/two.mcd".into()];
         s.controller = "Xbox 360 Controller".into();
         s.vibration = false;
-        s.menu_button = "l3_r3".into();
         s.trigger_press = 45;
         s.stick_walk = 20;
         s.volume = 40;
@@ -2527,7 +2506,6 @@ mod tests {
         assert_eq!(Settings::load(&doc).cards, s.cards);
         assert_eq!(config.input.controller.as_deref(), Some("Xbox 360 Controller"));
         assert_eq!(config.input.vibration, Some(false));
-        assert_eq!(config.input.menu_button.as_deref(), Some("l3_r3"));
         assert_eq!(config.input.trigger_press, Some(45));
         assert_eq!((config.input.stick_walk, config.input.stick_run), (Some(20), Some(0)));
         assert_eq!(config.audio.volume, Some(40));

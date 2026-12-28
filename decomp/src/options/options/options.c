@@ -553,7 +553,11 @@ static void _optionsUpdateMovementRow(UiList* list, UiObject* object)
     u32        textColorRgb;
     s32        choiceCount;
     s32        controlMode;
+#ifdef PC_PORT
+    textDrawUiLine(object, object->panel.contentLeft.signedValue + 6, list->rowTextY.signedValue, (const u8*)"Default pace", list->colorRgb, TEXT_DRAW_OUTLINED, TEXT_ALIGNMENT_LEFT);
+#else
     textDrawUiLine(object, object->panel.contentLeft.signedValue + 6, list->rowTextY.signedValue, _gOptionsMovementLabel, list->colorRgb, TEXT_DRAW_OUTLINED, TEXT_ALIGNMENT_LEFT);
+#endif
     choiceIndex           = 0;
     labelCursor           = labels;
     choiceOffsetNumerator = 0;
@@ -612,6 +616,10 @@ static inline void _optionsCenterVibrationPanel(UiPanel* panel)
 
 void optionsUpdateMenuTask(Task* owningTask)
 {
+#ifdef PC_PORT
+    extern void pcOptionsUpdate(Task*, UiListRowCallback*);
+    pcOptionsUpdate(owningTask, _gOptionsMenuRowCallbacks);
+#else
     enum {
         OPTIONS_MENU_TASK_INITIAL = 0,
         OPTIONS_MENU_TASK_READY   = 1
@@ -663,6 +671,7 @@ void optionsUpdateMenuTask(Task* owningTask)
                 break;
         }
     }
+#endif
 }
 
 /// Draws the button-assignment chart and edits the live controller layout.

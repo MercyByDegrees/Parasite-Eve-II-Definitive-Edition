@@ -1,23 +1,15 @@
-# PE2PC's own screens in Italian: its pause menu (Esc), its Options and the
+# PE2PC's own screens in Italian: its Option menu and the
 # few texts it adds to the item boxes. Used when the launcher's language is
 # Italian ([general] language = "it"); a mod's translation of the same text
 # (strings/pc/*.toml, docs/MODDING.md) wins. Titles are drawn in the menus'
 # small face, which has no accents.
 
 [[string]]
-original = 'PAUSE'
-text = 'PAUSA'
-
-[[string]]
-original = 'Resume'
-text = 'Riprendi'
-
-[[string]]
 original = 'Save'
 text = 'Salva'
 
 [[string]]
-original = 'Options'
+original = 'Option'
 text = 'Opzioni'
 
 [[string]]
@@ -37,20 +29,20 @@ Scegli la quantità con i tasti
 direzionali. } per confermare.'''
 
 [[string]]
-original = 'Quit to title'
+original = 'Return to Title'
 text = 'Torna al titolo'
 
 [[string]]
-original = 'Quit game'
+original = 'Quit Game'
 text = 'Esci dal gioco'
 
 [[string]]
-original = 'QUIT TO TITLE'
-text = 'TORNA AL TITOLO'
+original = 'Return to Title?'
+text = "Torna al titolo?"
 
 [[string]]
-original = 'QUIT GAME'
-text = 'ESCI DAL GIOCO'
+original = 'Quit Game?'
+text = "Esci dal gioco?"
 
 [[string]]
 original = 'No'
@@ -149,8 +141,8 @@ original = 'Integer scaling'
 text = 'Scala intera'
 
 [[string]]
-original = 'Widescreen 16:9'
-text = 'Widescreen 16:9'
+original = 'Widescreen'
+text = "Schermo largo"
 
 [[string]]
 original = 'Full screen'
@@ -161,12 +153,12 @@ original = 'HD fonts'
 text = 'Font HD'
 
 [[string]]
-original = 'Volume'
-text = 'Volume'
+original = 'Master volume'
+text = "Volume totale"
 
 [[string]]
-original = 'Movement'
-text = 'Movimento'
+original = 'Control style'
+text = "Tipo comandi"
 
 [[string]]
 original = 'Tank'
@@ -217,8 +209,8 @@ original = 'Stack items'
 text = 'Impila gli oggetti'
 
 [[string]]
-original = 'Save anywhere'
-text = 'Salva ovunque'
+original = 'Save Anywhere'
+text = "Salva ovunque"
 
 [[string]]
 original = 'Always critical'
@@ -257,3 +249,87 @@ text = 'ACQUA'
 [[string]]
 original = 'EARTH'
 text = 'TERRA'
+
+[[string]]
+original = "Adjust picture quality."
+text = "Regola la grafica."
+
+[[string]]
+original = "Adjust sound and volume."
+text = "Regola audio e volume."
+
+[[string]]
+original = "Adjust the controls."
+text = "Regola i comandi."
+
+[[string]]
+original = "Change gameplay settings."
+text = "Regola il gioco."
+
+[[string]]
+original = "Choose which cheats to use."
+text = "Scegli i trucchi."
+
+[[string]]
+original = "Reset only this category?"
+text = "Ripristinare questa pagina?"
+
+[[string]]
+original = "Unsaved progress will be lost."
+text = "Perdi i dati non salvati."
+
+[[string]]
+original = "Return to the title screen."
+text = "Torna alla schermata iniziale."
+
+[[string]]
+original = "Close the game."
+text = "Chiudi il gioco."
+
+[[string]]
+original = "Show Save when safe."
+text = "Salva quando è sicuro."
+
+[[string]]
+original = "Change with Left or Right."
+text = "Usa sinistra o destra."
+
+[[string]]
+original = "Reset this category."
+text = "Ripristina questa pagina."
+
+[[string]]
+original = "Save your progress."
+text = "Salva i progressi."
+
+[[string]]
+original = "Default pace"
+text = "Andatura"
+
+[[string]]
+original = "Restore Defaults"
+text = "Ripristina"
+
+[[string]]
+original = "Restore Defaults?"
+text = "Ripristinare?"
+
+[[string]]
+original = "Needs Unified item boxes."
+text = "Richiede bauli condivisi."
+
+[[string]]
+original = "Carry up to 30 items."
+text = "Porta fino a 30 oggetti."
+
+[[string]]
+original = "Stack identical medicines."
+text = "Impila medicine uguali."
+
+[[string]]
+original = "Share items across boxes."
+text = "Condividi gli oggetti."
+
+[[string]]
+original = "Restart to apply changes."
+text = "Riavvia per applicare."

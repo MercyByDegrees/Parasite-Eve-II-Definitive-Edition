@@ -628,7 +628,7 @@ void pc_presence_state(s32* out)
 /* PC: save anywhere ([gameplay] save_anywhere, option bit 10), each update of
  * play (the play clock's, model_lighting.c): whether the player is free to
  * save (exploring, not in a battle, a scene, a menu, a load or training),
- * told to the pause menu, whose Save saves with the game held. */
+ * independent of whether the cheat has been enabled yet. */
 void pcSaveAnywhereFrame(s32 inBattle)
 {
     Task*            playerTask;
@@ -639,7 +639,7 @@ void pcSaveAnywhereFrame(s32 inBattle)
     session    = gGameSession;
     playerTask = gPlayerActorTasks[PLAYER_ACTOR_TASK_PLAYER];
     player     = playerTask != NULL ? playerTask->work : NULL;
-    free       = (pc_input_options() & 1024) != 0 && inBattle == 0 && player != NULL && player->mode == GAME_ACTOR_MODE_NORMAL && player->state == 0 &&
+    free       = inBattle == 0 && player != NULL && player->mode == GAME_ACTOR_MODE_NORMAL && player->state == 0 &&
            player->movementInputDisabled == 0 && _gPadInputMenuLocked == 0 && gAttachmentState.mode == 0 && gPlayerStatus.hp > 0 &&
            gDisplayState.gameMode == DISPLAY_GAME_ACTIVE && gDisplayState.gameRunning != 0 && gDisplayState.pendingMode == DISPLAY_MODE_NONE &&
            gDisplayState.demoScene == DISPLAY_DEMO_NONE && session->eventState == 0 && session->cutsceneHold == 0 && session->uiOpen == 0 &&
@@ -647,6 +647,8 @@ void pcSaveAnywhereFrame(s32 inBattle)
            gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.carriedItems.firstRow == 0 && cdCmdIsIdle() != 0;
     if (free) {
         pcMenuAllowSave(pcSaveAnywherePrepare, pcSaveAnywhereDone);
+    } else {
+        pcMenuAllowSave(NULL, NULL);
     }
 }
 #endif

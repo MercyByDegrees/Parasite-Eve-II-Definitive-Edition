@@ -1,7 +1,5 @@
-//! The pause menu's host side: Esc and a controller's Start + Select (or
-//! [input] menu_button's buttons, gamepad.rs) ask for it, and the game's main loop opens it when it can (the fork's
-//! src/main/pc/menu.c, drawn with the game's own dialogs); its Quit game
-//! ends the process here.
+//! Esc opens Option directly or backs out one level. The native title
+//! and status menus also enter Option without going through this shortcut.
 //!
 //! The game cannot open it while it does not draw its own frames (movies,
 //! the intro), as it tells each frame: there Esc asks to quit at once,
@@ -74,12 +72,6 @@ pub extern "C" fn pc_menu_requested() -> i32 {
 pub extern "C" fn pc_menu_taken() {
     let _g = crate::runtime::irq::guard();
     *ASKED.lock().unwrap() = None;
-}
-
-/// Whether Quit game asks first ([general] confirm_exit, default on).
-#[unsafe(no_mangle)]
-pub extern "C" fn pc_menu_confirms_quit() -> i32 {
-    i32::from(crate::config::get().general.confirm_exit.unwrap_or(true))
 }
 
 /// Quit game.

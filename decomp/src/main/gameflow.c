@@ -596,14 +596,23 @@ static void _padTickVibrationRequests(PadState* pad)
         }
     }
 
+#ifdef PC_PORT
+    // The host applies the single launcher/Controls vibration preference.
+    // Leave the original save's console preference untouched.
+    {
+#else
     if (gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.vibration == MEMORY_CARD_OPTION_VIBRATION_ON) {
+#endif
         pad->actuatorCommand[PAD_VIBRATION_MOTOR_BINARY]   = motorDrive[PAD_VIBRATION_MOTOR_BINARY];
         pad->actuatorCommand[PAD_VIBRATION_MOTOR_VARIABLE] = motorDrive[PAD_VIBRATION_MOTOR_VARIABLE];
-    } else {
+    }
+#ifndef PC_PORT
+    else {
         pad->actuatorCommand[PAD_VIBRATION_MOTOR_BINARY]   = 0;
         pad->actuatorCommand[PAD_VIBRATION_MOTOR_VARIABLE] = 0;
     }
 
+#endif
     SCRATCH_STACK_RELEASE_BYTES(PAD_VIBRATION_MIX_STACK_BYTES);
 }
 

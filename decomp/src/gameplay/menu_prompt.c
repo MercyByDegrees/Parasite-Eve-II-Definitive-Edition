@@ -548,14 +548,26 @@ void itemMenuMainPanelTask(Task* task)
     UiObject* childObject;
     s32       childResult;
 
+#ifdef PC_PORT
+    extern void pcMenuConfigureInventory(UiList*, UiPanel*, s32);
+#endif
     commandList = &gItemMenuMainCommandList;
     object      = task->spawnArg2.pointer;
     if (task->state == ITEM_MENU_PANEL_INITIAL) {
         uiSpawnObject(&gItemMenuPanelDescriptors[ITEM_MENU_PLAYER_SUMMARY_DESCRIPTOR], 0, USER_INTERFACE_PANEL_INACTIVE, ITEM_MENU_SUMMARY_OPEN_DELAY_TICKS, object);
+#ifdef PC_PORT
+        pcMenuConfigureInventory(commandList, &object->panel, 1);
+#else
         uiFitPanelToList(commandList, &(object)->panel);
+#endif
         task->state = task->state + 1;
     } else {
         object->result = USER_INTERFACE_RESULT_NONE;
+#ifdef PC_PORT
+        if (object->panel.control.word == USER_INTERFACE_PANEL_ACTIVE) {
+            pcMenuConfigureInventory(commandList, &object->panel, 0);
+        }
+#endif
         uiUpdateList(commandList, &object->panel);
         if (object->panel.control.word == USER_INTERFACE_PANEL_ACTIVE) {
             if (object->result == USER_INTERFACE_RESULT_NONE) {

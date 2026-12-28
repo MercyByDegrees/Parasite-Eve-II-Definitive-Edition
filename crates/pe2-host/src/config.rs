@@ -50,7 +50,7 @@ pub struct Gameplay {
     pub full_to_box: Option<bool>,
     /// Identical medicines stack, up to 10 in a row.
     pub stack_items: Option<bool>,
-    /// The pause menu has Save while the player is free to save.
+    /// Show Save in the status menu only during safe exploration.
     pub save_anywhere: Option<bool>,
 }
 
@@ -94,9 +94,9 @@ pub struct Input {
     pub controller: Option<String>,
     /// Controller vibration (default on).
     pub vibration: Option<bool>,
-    /// The buttons held together for the pause menu: "start_select" (the
-    /// default), "l3_r3", "touchpad" (native DualSense click) or "off".
-    pub menu_button: Option<String>,
+    /// Accept legacy pause bindings in existing profiles without claiming any buttons.
+    #[serde(rename = "menu_button")]
+    pub _legacy_menu_button: Option<String>,
     /// How far L2 and R2 go before they count as pressed, in percent of
     /// their travel (15-95; default 15).
     pub trigger_press: Option<i64>,
@@ -176,7 +176,7 @@ pub struct Audio {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct General {
-    /// Ask before the pause menu's Quit game quits (default on).
+    /// Ask before closing the game window (default on).
     pub confirm_exit: Option<bool>,
     /// The language of the launcher and of PE2PC's own screens in the game
     /// (mods/strings.rs): "en" (the default), "pt", "fr", "es", "de", "it"
