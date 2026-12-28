@@ -13,7 +13,7 @@ mod catalog;
 mod delivery;
 mod local;
 pub use catalog::{Release, check_installed};
-pub use delivery::{available, download, saved_bytes};
+pub use delivery::{PackCheck, available, download, saved_bytes};
 pub use local::import_zip;
 
 const PACK_DIR: &str = "DefinitiveEdition";

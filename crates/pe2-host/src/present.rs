@@ -9,6 +9,7 @@ use std::sync::Arc;
 use winit::window::Window;
 
 use crate::gfx::Gfx;
+use crate::ra::overlay::Overlay;
 
 const SHADER: &str = r#"
 struct Out {
@@ -127,6 +128,13 @@ fn look_wanted() -> f32 {
 /// (when drawn apart), and the group.
 type CardBind = ((u32, u32), Option<(u32, u32)>, wgpu::BindGroup);
 
+#[derive(PartialEq)]
+enum Source {
+    Splash,
+    Cpu,
+    Card,
+}
+
 pub struct Presenter {
     gfx: &'static Gfx,
     surface: wgpu::Surface<'static>,
@@ -152,6 +160,7 @@ pub struct Presenter {
     no_ui: wgpu::TextureView,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    overlay: Overlay,
     /// The picture's texture, its size and its bind group.
     frame: Option<(wgpu::Texture, (u32, u32), wgpu::BindGroup)>,
     pixels: Vec<u32>,
@@ -326,6 +335,7 @@ impl Presenter {
             no_ui,
             layout,
             sampler,
+            overlay: Overlay::new(device, format),
             frame: None,
             pixels: Vec::new(),
             stale: false,
@@ -352,7 +362,7 @@ impl Presenter {
             self.pixels.extend(
                 picture.iter().map(|&p| (scale(p >> 16 & 0xFF) << 16) | (scale(p >> 8 & 0xFF) << 8) | scale(p & 0xFF)),
             );
-            self.show_pixels(*w, *h);
+            self.show_pixels(*w, *h, Source::Splash);
             return true;
         }
         if crate::runtime::gpu::front_on_card() {
@@ -370,16 +380,16 @@ impl Presenter {
             drop(ui);
             drop(front);
             let bind = self.card.as_ref().unwrap().2.clone();
-            self.draw(&bind, true, size);
+            self.draw(&bind, Source::Card, size);
             return true;
         }
         let Some((fw, fh)) = crate::runtime::gpu::snapshot(&mut self.pixels) else { return false };
-        self.show_pixels(fw as u32, fh as u32);
+        self.show_pixels(fw as u32, fh as u32, Source::Cpu);
         true
     }
 
     /// Draws `self.pixels` (`fw` x `fh` 0x00RRGGBB words), letterboxed.
-    fn show_pixels(&mut self, fw: u32, fh: u32) {
+    fn show_pixels(&mut self, fw: u32, fh: u32, source: Source) {
         let gfx = self.gfx;
         if self.frame.as_ref().is_none_or(|f| f.1 != (fw, fh)) {
             let texture = gfx.device.create_texture(&wgpu::TextureDescriptor {
@@ -410,7 +420,7 @@ impl Presenter {
             wgpu::Extent3d { width: fw, height: fh, depth_or_array_layers: 1 },
         );
         let bind = bind.clone();
-        self.draw(&bind, false, (fw, fh));
+        self.draw(&bind, source, (fw, fh));
     }
 
     fn bind(&self, view: &wgpu::TextureView, ui: Option<&wgpu::TextureView>) -> wgpu::BindGroup {
@@ -432,8 +442,9 @@ impl Presenter {
 
     /// Draws the picture bound by `bind`, `size` texels, letterboxed, and
     /// presents it.
-    fn draw(&mut self, bind: &wgpu::BindGroup, card: bool, size: (u32, u32)) {
+    fn draw(&mut self, bind: &wgpu::BindGroup, source: Source, size: (u32, u32)) {
         let gfx = self.gfx;
+        let card = source == Source::Card;
         // A mod's movie takes the place of the game's picture: whole
         // multiples of the game's lines, not of the movie's own (a 960-line
         // movie would be shown once, smaller than the game's 240 lines five
@@ -492,7 +503,14 @@ impl Presenter {
         let view = target.texture.create_view(&Default::default());
         let mut encoder = gfx.device.create_command_encoder(&Default::default());
         let place = (x, y, pw, ph);
-        self.encode(&mut encoder, &view, place, card, bind);
+        {
+            let mut pass = self.encode(&mut encoder, &view, place, card, bind);
+            // Leave the splash and saved pictures clean. Start the timer only
+            // when we have a game frame and a surface to present it on.
+            if source != Source::Splash {
+                self.overlay.draw(gfx, &mut pass, &self.sampler, self.config.width, self.config.height);
+            }
+        }
         gfx.queue.submit([encoder.finish()]);
         gfx.queue.present(target);
         if SHOT_REQUEST.swap(false, std::sync::atomic::Ordering::SeqCst) {
@@ -511,14 +529,14 @@ impl Presenter {
 impl Presenter {
     /// Draws the picture bound by `bind` at `place` (x, y, width, height)
     /// of `view`, black around it.
-    fn encode(
+    fn encode<'a>(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &'a mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
         (x, y, pw, ph): (u32, u32, u32, u32),
         card: bool,
         bind: &wgpu::BindGroup,
-    ) {
+    ) -> wgpu::RenderPass<'a> {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("present"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -534,6 +552,7 @@ impl Presenter {
         pass.set_pipeline(if card { &self.card_pipeline[look] } else { &self.pipeline[look] });
         pass.set_bind_group(0, bind, &[]);
         pass.draw(0..3, 0..1);
+        pass
     }
 
     /// Saves the window's picture as drawn, to `path`: drawn again into a

@@ -1,5 +1,6 @@
 //! First-run pack choice and maintenance share one worker and progress display.
 use super::{Launcher, accent, egui};
+use crate::pack_store::PackCheck;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -16,11 +17,21 @@ struct Progress {
     total: u64,
     sample: Option<(Instant, u64)>,
     speed: f64,
+    // Disk work must not advance the download counter or affect its ETA.
+    disk: Option<(PackCheck, u64, u64)>,
 }
 
 impl Progress {
     fn new(phase: Operation) -> Self {
-        Self { phase, done: 0, total: 0, sample: None, speed: 0. }
+        Self { phase, done: 0, total: 0, sample: None, speed: 0., disk: None }
+    }
+
+    fn check(&mut self, stage: PackCheck, done: u64, total: u64) {
+        if stage == PackCheck::Final {
+            self.update(Operation::Verify, done, total);
+        } else {
+            self.disk = Some((stage, done, total));
+        }
     }
 
     fn update(&mut self, phase: Operation, n: u64, total: u64) {
@@ -30,6 +41,9 @@ impl Progress {
         }
         self.done = n;
         self.total = total;
+        if matches!(self.disk, Some((PackCheck::Existing, ..))) {
+            self.disk = None;
+        }
         if phase != Operation::Install {
             return;
         }
@@ -183,8 +197,8 @@ impl Launcher {
                         report,
                         |n, total| bytes.lock().unwrap().update(Operation::Verify, n, total),
                     ),
-                    Operation::Install => crate::pack_store::download(target, discs, &stop, report, |n, total| {
-                        bytes.lock().unwrap().update(Operation::Verify, n, total)
+                    Operation::Install => crate::pack_store::download(target, discs, &stop, report, |stage, n, total| {
+                        bytes.lock().unwrap().check(stage, n, total)
                     }),
                 }
             })
@@ -230,30 +244,42 @@ impl Launcher {
     pub(super) fn pack_controls(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
         if let Some(p) = &self.hd_progress {
-            let (phase, n, total, eta) = {
+            let (phase, n, total, eta, disk) = {
                 let progress = p.bytes.lock().unwrap();
-                (progress.phase, progress.done, progress.total, progress.estimate())
+                (progress.phase, progress.done, progress.total, progress.estimate(), progress.disk)
             };
-            let action = match phase {
-                Operation::Verify => lang.t("Verifying", "Verificando"),
-                Operation::Install if n == total && self.hd_installed => lang.t("Copying pack", "Copiando pacote"),
-                Operation::Install => lang.t("Downloading", "Baixando"),
-                Operation::Import => lang.t("Copying pack", "Copiando pacote"),
+            let downloading = phase == Operation::Install && n < total;
+            let (action, n, total) = match (phase, disk) {
+                (_, Some((PackCheck::Existing, checked, size))) =>
+                    (lang.t("Checking existing files", "Verificando arquivos existentes"), checked, size),
+                (_, Some((PackCheck::Reusing, built, size))) if n == total =>
+                    (lang.t("Copying and verifying files", "Copiando e verificando arquivos"), built, size),
+                (Operation::Verify, _) => (lang.t("Verifying pack", "Verificando pacote"), n, total),
+                (Operation::Install, _) if n == total && total > 0 =>
+                    (lang.t("Finishing download", "Concluindo download"), n, total),
+                (Operation::Install, _) if total == 0 =>
+                    (lang.t("Preparing download", "Preparando download"), n, total),
+                (Operation::Install, _) =>
+                    (lang.t("Downloading and verifying", "Baixando e verificando"), n, total),
+                (Operation::Import, _) => (lang.t("Copying pack", "Copiando pacote"), n, total),
             };
-            let finishing = phase == Operation::Install && n == total && self.hd_installed;
-            let label = if total == 0 || finishing {
-                format!("{action}…")
+            if total == 0 {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(format!("{action}…"));
+                });
             } else {
-                format!(
-                    "{action}   {:.1}%   ·   {:.2} / {:.2} GiB",
-                    100. * n as f64 / total as f64,
-                    n as f64 / 1073741824.,
-                    total as f64 / 1073741824.
-                )
-            };
-            ui.add(egui::ProgressBar::new(n as f32 / total.max(1) as f32).text(label).animate(finishing));
-            if let Some(eta) = eta {
-                ui.label(eta);
+                let label = format!("{action}   {:.1}%", 100. * n as f64 / total as f64);
+                ui.add(egui::ProgressBar::new(n as f32 / total as f32).text(label).animate(n == total));
+                let mut detail = format!("{:.2} / {:.2} GiB", n as f64 / 1073741824., total as f64 / 1073741824.);
+                if let Some(eta) = eta {
+                    detail.push_str(&format!("   ·   {eta}"));
+                }
+                ui.label(detail);
+                if downloading && let Some((PackCheck::Reusing, built, size)) = disk {
+                    let label = lang.t("Pack assembled", "Pacote montado");
+                    ui.weak(format!("{label}   {:.1}%", 100. * built as f64 / size as f64));
+                }
             }
             if phase != Operation::Verify
                 && self.focus.button(
@@ -350,6 +376,20 @@ impl Launcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disk_work_is_separate_from_download_and_final_verification() {
+        let mut p = Progress::new(Operation::Install);
+        p.check(PackCheck::Existing, 42, 100);
+        assert_eq!(p.disk, Some((PackCheck::Existing, 42, 100)));
+        assert!(p.sample.is_none());
+        p.update(Operation::Install, 1, 20);
+        assert!(p.disk.is_none());
+        p.check(PackCheck::Reusing, 74, 100);
+        assert_eq!((p.done, p.total), (1, 20));
+        p.check(PackCheck::Final, 0, 100);
+        assert!(p.phase == Operation::Verify && p.disk.is_none() && p.sample.is_none());
+    }
 
     #[test]
     fn speed_excludes_resume_bytes_and_resets_on_retry_or_verification() {

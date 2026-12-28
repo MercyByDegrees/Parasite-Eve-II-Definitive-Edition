@@ -146,6 +146,9 @@ pub fn drain() {
 /// nothing needs it (memory cards are written as they change).
 pub fn exit(code: u32) -> ! {
     crate::dualsense::rumble::shutdown();
+    if code == 0 {
+        crate::ra::flush_awards();
+    }
     drain();
     // SAFETY: ends this process.
     unsafe {

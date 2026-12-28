@@ -62,6 +62,7 @@ def license_files(package: dict) -> list[Path]:
 MARKERS = {
     "MIT": "Permission is hereby granted, free of charge",
     "Apache-2.0": "Apache License",
+    "BSL-1.0": "Boost Software License - Version 1.0",
     "BSD-2-Clause": "Redistribution and use in source and binary forms",
     "BSD-3-Clause": "Redistribution and use in source and binary forms",
     "MPL-2.0": "Mozilla Public License",
@@ -135,6 +136,10 @@ def main() -> int:
         "See the accompanying LICENSE-*.txt files for additional font notices and\n"
         "the Microsoft Fluent Emoji license for Discord Rich Presence icons.\n"
     ]
+    # The linked C client is built by cc and does not appear in cargo tree.
+    client = ROOT / "vendor" / "rcheevos-12.5.0"
+    parts.append("-" * 72 + "\n\nrcheevos 12.5.0 (MIT), https://github.com/RetroAchievements/rcheevos\n\n"
+                 + (client / "LICENSE").read_text(encoding="utf-8").strip() + "\n")
     for body, users in sorted(texts.values(), key=lambda t: t[1][0]):
         parts.append("-" * 72 + "\n\n" + "\n".join(users) + "\n\n" + body + "\n")
     out.parent.mkdir(parents=True, exist_ok=True)

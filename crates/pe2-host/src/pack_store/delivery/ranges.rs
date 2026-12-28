@@ -9,6 +9,8 @@ const PAUSED: &str = "Download paused. Choose Resume to continue.";
 
 struct Output<'a> {
     file: &'a mut File,
+    checking: &'a (dyn Fn(PackCheck, u64, u64) + Sync),
+    assembled: u64,
     offsets: Vec<u64>,
     done: u64,
     total: u64,
@@ -67,6 +69,7 @@ fn fetch_one(
     let end = (start + CHUNK).min(release.size);
     let mut buf = vec![0; 512 * 1024];
     let mut received = 0;
+    let reusing = plan.is_some();
     let mut digest = Sha256::new();
     let mut offset = {
         let mut out = output.lock().unwrap();
@@ -95,6 +98,7 @@ fn fetch_one(
                     out.file.write_all(bytes).map_err(invalid)?;
                     offset += bytes.len() as u64;
                     out.offsets[i] = offset;
+                    out.assembled += bytes.len() as u64;
                     out.dirty += bytes.len() as u64;
                     if out.dirty >= 8 * CHUNK {
                         out.file.sync_data().map_err(invalid)?;
@@ -104,6 +108,9 @@ fn fetch_one(
                         received += bytes.len() as u64;
                         out.done += bytes.len() as u64;
                         report(out.done, out.total);
+                    }
+                    if reusing {
+                        (out.checking)(PackCheck::Reusing, out.assembled, release.size);
                     }
                     Ok(())
                 };
@@ -135,10 +142,14 @@ fn fetch_one(
                 } else {
                     out.done -= offset - start;
                 }
+                out.assembled -= offset - start;
                 received = 0;
                 offset = start;
                 out.offsets[i] = start;
                 report(out.done, out.total);
+                if reusing {
+                    (out.checking)(PackCheck::Reusing, out.assembled, release.size);
+                }
                 if attempt == 2 {
                     return Err("Download damaged. Resume to retry this chunk.".into());
                 }
@@ -167,7 +178,7 @@ pub(super) fn fetch(
     plan: Option<&Plan>,
     stop: &AtomicBool,
     report: &(impl Fn(u64, u64) + Sync),
-    checking: &impl Fn(u64, u64),
+    checking: &(impl Fn(PackCheck, u64, u64) + Sync),
 ) -> Result<(), String> {
     let size = release.size;
     let count = release.chunks.len();
@@ -225,15 +236,16 @@ pub(super) fn fetch(
         }
         done += offsets[i] - start;
         if start < scan {
-            checking(end.min(scan), scan);
+            checking(PackCheck::Existing, end.min(scan), scan);
         }
     }
     if open_asset(&resume)?.is_some() {
         std::fs::remove_file(&resume).map_err(invalid)?;
     }
+    let assembled = done;
     let (done, total) = if plan.is_some() { (0, download_size) } else { (done, size) };
     report(done, total);
-    let out = Mutex::new(Output { file, offsets, done, total, dirty: 0 });
+    let out = Mutex::new(Output { file, offsets, checking, assembled, done, total, dirty: 0 });
     let next = AtomicUsize::new(0);
     let abort = AtomicBool::new(false);
     let failure = Mutex::new(None);
@@ -288,7 +300,7 @@ fn a_later_complete_chunk_does_not_hide_a_gap_or_lose_a_partial_prefix() {
             assert_eq!((done, total), (10, CHUNK + 4));
             stop.store(true, Ordering::Relaxed);
         },
-        &|_, _| {},
+        &|phase, _, _| assert_eq!(phase, PackCheck::Existing),
     );
     assert!(result.unwrap_err().contains("paused"));
     assert_eq!(hints(&resume, 2), vec![6, CHUNK + 4]);

@@ -72,10 +72,8 @@ disc2 = 'Z:\home\deck\Games\PE2PC\discs\Parasite Eve II (USA) (Disc 2).chd'
 
 Back in Gaming Mode, start the game from your library.
 
-- **Deck mode.** In Gaming Mode the launcher opens in full screen, sized
-  to the screen, and the controls work it: d-pad or left stick to move,
-  A to choose, B to go back. You can turn it always on or off in
-  **Settings > General > Deck mode**.
+- **Launcher.** Use the d-pad or left stick to move, A to choose and B to
+  go back. The game's fullscreen option is in **Settings > Graphics**.
 - **Controls.** The Deck's buttons work as an Xbox controller: A = Cross,
   B = Circle, X = Square, Y = Triangle, L1/R1/L2/R2 on the bumpers and
   triggers, and View/Menu as Select/Start. Keep Steam Input on its

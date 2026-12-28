@@ -308,6 +308,7 @@ impl Drive {
         match self.lid {
             Lid::Open { closes_at, next } if now >= closes_at => {
                 self.current = next;
+                crate::ra::inserted(next);
                 self.redirect = None;
                 self.pos = 0;
                 self.lid = Lid::SpinningUp(now + SPIN_UP_TIME);

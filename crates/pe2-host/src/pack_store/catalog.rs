@@ -125,10 +125,12 @@ impl Release {
     pub(super) fn newer_than(&self, current: &Self) -> bool {
         self.version > current.version && self.sha != current.sha
     }
-    // A failure before the final same-volume rename leaves the previous
-    // version active. Never touch the previous archive on an upgrade.
+    // Called only after the staged or existing archive passed verify_file.
     pub(super) fn activate(&self, home: &Path) -> Result<(), String> {
-        let current = Self::current(home);
+        self.activate_with_key(home, KEY)
+    }
+    fn activate_with_key(&self, home: &Path, key: &[u8; 32]) -> Result<(), String> {
+        let current = Self::current_with_key(home, key);
         if current.version == self.version && current.sha == self.sha {
             return Ok(());
         }
@@ -152,7 +154,31 @@ impl Release {
         if result.is_err() {
             let _ = std::fs::remove_file(&tmp);
         }
-        result.map_err(invalid)
+        result.map_err(invalid)?;
+        // Read back the signed selection before retiring anything. A failed
+        // cleanup (e.g. an open game) must never undo a successful install.
+        let selected = Self::current_with_key(home, key);
+        if selected.version != self.version || selected.sha != self.sha {
+            return Err("Could not confirm the active pack. Reopen the launcher.".into());
+        }
+        self.retire(home, &current);
+        // Launcher 1.1.4 also left the bundled 1.1.1 behind on upgrade.
+        let base = Self::baseline();
+        if current.version > base.version {
+            self.retire(home, &base);
+        }
+        Ok(())
+    }
+
+    fn retire(&self, home: &Path, old: &Self) {
+        // Only a known, signed version at its managed path. No directory
+        // sweep, root-level ZIPs, offline sources or links.
+        let path = old.path(home);
+        if self.newer_than(old) && index(&path, old).is_ok()
+            && let Err(e) = std::fs::remove_file(&path)
+        {
+            eprintln!("Could not remove previous Definitive Pack {}: {e}", old.version());
+        }
     }
 }
 
@@ -249,9 +275,23 @@ mod tests {
                 stop.store(true, Ordering::Relaxed);
             }
         };
-        let idle = |_, _| {};
-        let result = delivery::transfer(&target, &agent, &origin, &[0xab; 32], &home, &stop, &pause, &idle);
+        let checked = AtomicBool::new(false);
+        let assembled = AtomicBool::new(false);
+        let verified = AtomicBool::new(false);
+        let progress = |stage, n, size| {
+            assert!(n <= size);
+            if n == size && size > 0 {
+                match stage {
+                    delivery::PackCheck::Existing => &checked,
+                    delivery::PackCheck::Reusing => &assembled,
+                    delivery::PackCheck::Final => &verified,
+                }.store(true, Ordering::Relaxed);
+            }
+        };
+        let result = delivery::transfer(&target, &agent, &origin, &[0xab; 32], &home, &stop, &pause, &progress);
         assert!(result.unwrap_err().contains("paused"));
+        assert!(base.path(&home).is_file());
+        assert!(!verified.load(Ordering::Relaxed));
         let planned = total.load(Ordering::Relaxed);
         assert!(planned > 0 && planned < target.size);
         assert!(!target.path(&home).exists());
@@ -265,7 +305,11 @@ mod tests {
             assert!(n <= size);
             completed.store(n, Ordering::Relaxed);
         };
-        delivery::transfer(&target, &agent, &origin, &[0xab; 32], &home, &stop, &report, &idle).unwrap();
+        delivery::transfer(&target, &agent, &origin, &[0xab; 32], &home, &stop, &report, &progress).unwrap();
+        assert!(base.path(&home).is_file());
+        assert!(checked.load(Ordering::Relaxed));
+        assert!(assembled.load(Ordering::Relaxed));
+        assert!(verified.load(Ordering::Relaxed));
         assert_eq!(completed.load(Ordering::Relaxed), remaining);
         println!("Payload received {planned}, including {remaining} after resume");
         writeln!(input, "stats").unwrap();
@@ -277,10 +321,10 @@ mod tests {
         assert!((planned..=planned + CHUNK * 8).contains(&requested));
         drop(input);
         assert!(mock.wait().unwrap().success());
-        target.activate(&home).unwrap();
+        target.activate_with_key(&home, &key()).unwrap();
         assert_eq!(Release::current_with_key(&home, &key()).sha, target.sha);
         assert_eq!(Release::current(&home).sha, base.sha);
-        assert!(base.path(&home).is_file());
+        assert!(!base.path(&home).exists());
     }
 
     #[test]
@@ -479,13 +523,8 @@ mod tests {
         fs::remove_dir(dir).unwrap();
     }
 
-    #[test]
-    fn newer_offer_requires_verified_install_and_survives_reopen() {
-        let dir = home("newer");
-        ensure_storage(&dir).unwrap();
-        let old = Release::baseline().path(&dir);
-        fs::write(&old, b"original").unwrap();
-        let manifest = format!("PE2DE-HD\t1.10.0\n{:x}\t3\taya.png\n", Sha256::digest(b"art"));
+    fn fixture(version: &str) -> (Vec<u8>, Vec<u8>) {
+        let manifest = format!("PE2DE-HD\t{version}\n{:x}\t3\taya.png\n", Sha256::digest(b"art"));
         let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
         zip.start_file("PE2DE-HD.tsv", options).unwrap();
@@ -493,7 +532,48 @@ mod tests {
         zip.start_file("aya.png", options).unwrap();
         zip.write_all(b"art").unwrap();
         let bytes = zip.finish().unwrap().into_inner();
-        let signed = record("1.10.0", &bytes, manifest.as_bytes());
+        (record(version, &bytes, manifest.as_bytes()), bytes)
+    }
+
+    #[test]
+    fn only_retire_previous_managed_pack_after_successful_switch() {
+        let dir = home("retire");
+        ensure_storage(&dir).unwrap();
+        let (record, bytes) = fixture("1.1.2");
+        let old = Release::parse(record, &key()).unwrap();
+        let archive = old.path(&dir);
+        let offline = dir.join(archive.file_name().unwrap());
+        fs::write(&archive, &bytes).unwrap();
+        fs::write(&offline, &bytes).unwrap();
+        old.activate_with_key(&dir, &key()).unwrap();
+        let (record, bytes) = fixture("1.1.3");
+        let next = Release::parse(record, &key()).unwrap();
+        assert!(next.activate_with_key(&dir, &key()).is_err());
+        verify_file(&archive, &old, |_, _| {}).unwrap();
+        let dst = next.path(&dir);
+        fs::write(&dst, &bytes).unwrap();
+        verify_file(&dst, &next, |_, _| {}).unwrap();
+        next.activate_with_key(&dir, &key()).unwrap();
+        assert!(!archive.exists());
+        verify_file(&offline, &old, |_, _| {}).unwrap();
+        assert_eq!(Release::current_with_key(&dir, &key()).sha, next.sha);
+        fs::hard_link(&offline, &archive).unwrap();
+        next.retire(&dir, &old);
+        assert!(archive.is_file() && offline.is_file());
+        for f in [archive, offline, dst, dir.join(PACK_DIR).join(ACTIVE)] {
+            fs::remove_file(f).unwrap();
+        }
+        fs::remove_dir(dir.join(PACK_DIR)).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn newer_offer_requires_verified_install_and_survives_reopen() {
+        let dir = home("newer");
+        ensure_storage(&dir).unwrap();
+        let old = Release::baseline().path(&dir);
+        fs::write(&old, b"original").unwrap();
+        let (signed, bytes) = fixture("1.10.0");
         assert!(Release::parse(signed.clone(), KEY).is_none());
         let next = response(&dir, 200, signed.clone()).unwrap();
         assert_eq!(next.version(), "1.10.0");
@@ -503,7 +583,7 @@ mod tests {
         let dst = next.path(&dir);
         fs::write(&dst, &bytes).unwrap();
         verify_file(&dst, &next, |_, _| {}).unwrap();
-        next.activate(&dir).unwrap();
+        next.activate_with_key(&dir, &key()).unwrap();
         assert!(active.is_file() && !dir.join(ACTIVE).exists());
         let reopened = Release::current_with_key(&dir, &key());
         assert_eq!(reopened.version(), "1.10.0");

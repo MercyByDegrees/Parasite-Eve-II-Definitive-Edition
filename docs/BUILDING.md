@@ -97,8 +97,8 @@ images, memory cards, quality; Play; Settings; Exit, in English, Portuguese,
 French, Spanish, German or Italian) that writes `pe2.toml` (Controls remaps
 the keyboard and controller and picks player 1's controller) and runs the
 game as `pe2 --play`, coming back when it quits. Runs driven by `PE2_INPUT`, `PE2_LIBTEST` or `PE2_SELFTEST` skip it.
-Deck mode (`[general] deck_mode`, on by itself in Steam's Gaming Mode)
-opens it in full screen, scaled to the screen.
+The launcher opens in a window. **Settings > Graphics** controls the game's
+fullscreen and window size. **Internal Resolution** scales the rendered image.
 
 Under Proton or Wine on Linux (the Steam Deck included), the release
 `pe2.exe` runs as it is: controllers are read through XInput there, as

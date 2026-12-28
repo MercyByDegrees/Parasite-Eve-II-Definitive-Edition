@@ -23,6 +23,7 @@ use eframe::egui;
 mod cover;
 mod drag;
 mod pack;
+mod ra_ui;
 use pack::PackProgress;
 use cover::{Art, Theme};
 
@@ -430,10 +431,11 @@ const GAMEPLAY_CARDS: [(&str, &str, usize); 3] =
 struct Settings {
     language: Lang,
     confirm_exit: bool,
-    /// [general] deck_mode: "auto", "on" or "off".
-    deck_mode: String,
     /// [general] discord: the Discord presence.
     discord: bool,
+    retroachievements: bool,
+    ra_popup_corner: String,
+    ra_popup_seconds: i64,
     discs: [String; 2],
     scale: i64,
     subpixel: bool,
@@ -514,11 +516,16 @@ impl Settings {
         Settings {
             language: Lang::from_code(get("general", "language").and_then(|v| v.as_str())),
             confirm_exit: flag("general", "confirm_exit", true),
-            deck_mode: match get("general", "deck_mode").and_then(|v| v.as_str()) {
-                Some(m @ ("on" | "off")) => m.to_string(),
-                _ => "auto".to_string(),
-            },
             discord: flag("general", "discord", true),
+            retroachievements: flag("general", "retroachievements", false),
+            ra_popup_corner: match get("general", "ra_popup_corner").and_then(|v| v.as_str()) {
+                Some(corner @ ("top-left" | "bottom-left" | "bottom-right")) => corner.to_owned(),
+                _ => "top-right".into(),
+            },
+            ra_popup_seconds: match get("general", "ra_popup_seconds").and_then(|v| v.as_integer()) {
+                Some(seconds @ (3 | 6 | 9)) => seconds,
+                _ => 6,
+            },
             discs: [text("discs", "disc1"), text("discs", "disc2")],
             scale: get("video", "scale").and_then(|v| v.as_integer()).unwrap_or(1).clamp(1, 8),
             subpixel: flag("video", "subpixel", true),
@@ -611,8 +618,10 @@ impl Settings {
         use toml_edit::value;
         doc["general"]["language"] = value(self.language.code());
         doc["general"]["confirm_exit"] = value(self.confirm_exit);
-        doc["general"]["deck_mode"] = value(self.deck_mode.as_str());
         doc["general"]["discord"] = value(self.discord);
+        doc["general"]["retroachievements"] = value(self.retroachievements);
+        doc["general"]["ra_popup_corner"] = value(self.ra_popup_corner.as_str());
+        doc["general"]["ra_popup_seconds"] = value(self.ra_popup_seconds);
         let mut path = |table: &str, key: &str, text: &str| {
             if text.trim().is_empty() {
                 if let Some(t) = doc.get_mut(table).and_then(|t| t.as_table_like_mut()) {
@@ -719,6 +728,7 @@ struct Launcher {
     capture: Option<(bool, usize)>,
     /// Settings: the tab shown (general, graphics, discs and cards).
     settings_tab: usize,
+    ra_account: ra_ui::Account,
     setup_tab: usize,
     /// Controllers, for their names and to catch their buttons: gilrs, or
     /// XInput where it cannot start (with the slots' last readings).
@@ -732,9 +742,6 @@ struct Launcher {
     /// The CJK font: not loaded yet (None), loaded, or not found. Loaded
     /// only once Simplified Chinese is chosen (it is large).
     cjk: Option<bool>,
-    /// The window was put in full screen (deck mode; set on the first
-    /// frame, as Wine ignores it when the window opens).
-    full_screen: bool,
     /// PE2_LAUNCHER_SHOT: frames drawn, to take the picture once settled.
     frames: u32,
     /// The game was started and has no window yet; why it could not start.
@@ -807,6 +814,7 @@ impl Launcher {
             message: None,
             pad_tab: false,
             settings_tab: 0,
+            ra_account: ra_ui::Account::default(),
             setup_tab: 0,
             capture: None,
             native_last: None,
@@ -816,7 +824,6 @@ impl Launcher {
             art,
             icons,
             cjk: None,
-            full_screen: false,
             frames: 0,
             starting: Arc::new(AtomicBool::new(false)),
             launch_error: Arc::new(std::sync::Mutex::new(None)),
@@ -1323,7 +1330,7 @@ impl Launcher {
         let lang = self.lang();
         let (f, e) = (&mut self.focus, &mut self.edit);
         let scales: Vec<(i64, String)> = (1..=8).map(|s| (s, format!("{s}x ({}x{})", 320 * s, 240 * s))).collect();
-        f.choice(ui, lang.t("Resolution", "Resolução"), &mut e.scale, &scales, true);
+        f.choice(ui, lang.t("Internal Resolution", "Resolução interna"), &mut e.scale, &scales, true);
         // A size set by hand in pe2.toml stays among the choices.
         let mut sizes = vec![("auto".to_string(), lang.t("Default", "Padrão").to_string())];
         sizes.extend(WINDOW_SIZES.iter().map(|s| (s.to_string(), s.to_string())));
@@ -1507,6 +1514,9 @@ impl Launcher {
     /// Shows another screen, its focus on its first item.
     fn go(&mut self, screen: Screen) {
         if self.screen == Screen::Controls { crate::dualsense::rumble::cancel_test(); }
+        if self.screen == Screen::Settings {
+            self.ra_account = ra_ui::Account::default();
+        }
         if !matches!((self.screen, screen), (Screen::Setup(_), Screen::Setup(_))) {
             self.install_status = None;
             self.setup_tab = 0;
@@ -1571,6 +1581,9 @@ impl Launcher {
         ];
         let mut tab = self.settings_tab;
         self.focus.tabs(ui, &mut tab, &tabs);
+        if self.settings_tab == 0 && tab != 0 {
+            self.ra_account = ra_ui::Account::default();
+        }
         self.settings_tab = tab;
         ui.add_space(10.0);
         // The panel's height, but for the buttons below.
@@ -1578,18 +1591,6 @@ impl Launcher {
             0 => {
                 card(ui, lang.t("Launcher", "Launcher"), |ui| {
                     self.language(ui, lang.t("Language", "Idioma"));
-                    let modes = [
-                        ("auto".to_string(), lang.t("Automatic", "Automático").to_string()),
-                        ("on".to_string(), lang.t("On", "Ligado").to_string()),
-                        ("off".to_string(), lang.t("Off", "Desligado").to_string()),
-                    ];
-                    self.focus.choice(
-                        ui,
-                        lang.t("Deck mode (full screen)", "Modo Deck (tela cheia)"),
-                        &mut self.edit.deck_mode,
-                        &modes,
-                        true,
-                    );
                     self.focus.checkbox(
                         ui,
                         &mut self.edit.confirm_exit,
@@ -1602,6 +1603,20 @@ impl Launcher {
                         "Discord Rich Presence",
                         true,
                     );
+                    self.ra_account.show(ui, &mut self.focus, &mut self.edit.retroachievements, lang);
+                    if self.edit.retroachievements {
+                        let corners = [
+                            ("top-right".to_owned(), lang.t("Top right", "Superior direito").to_owned()),
+                            ("bottom-right".to_owned(), lang.t("Bottom right", "Inferior direito").to_owned()),
+                            ("bottom-left".to_owned(), lang.t("Bottom left", "Inferior esquerdo").to_owned()),
+                            ("top-left".to_owned(), lang.t("Top left", "Superior esquerdo").to_owned()),
+                        ];
+                        let times = [3, 6, 9].map(|s| (s, format!("{s} {}", lang.t("seconds", "segundos"))));
+                        ui.columns(2, |columns| {
+                            self.focus.choice(&mut columns[0], lang.t("Pop-ups", "Avisos"), &mut self.edit.ra_popup_corner, &corners, true);
+                            self.focus.choice(&mut columns[1], lang.t("Duration", "Duração"), &mut self.edit.ra_popup_seconds, &times, true);
+                        });
+                    }
                 });
                 ui.add_space(12.0);
                 card(ui, lang.t("Sound", "Som"), |ui| {
@@ -1641,7 +1656,7 @@ impl Launcher {
         });
         to_bottom(ui);
         ui.horizontal(|ui| {
-            if self.focus.button(ui, lang.t("Save", "Salvar"), true) {
+            if self.focus.button(ui, lang.t("Save", "Salvar"), !self.ra_account.signing_in()) {
                 self.save();
                 if self.message.is_none() {
                     self.go(Screen::Main);
@@ -1653,6 +1668,11 @@ impl Launcher {
                 self.go(Screen::Main);
             }
         });
+        // Handle Back, Cancel, tab changes and closing before accepting a
+        // worker's result. No worker has access to the credential store.
+        if !ui.input(|i| i.viewport().close_requested()) {
+            self.ra_account.poll();
+        }
     }
 }
 
@@ -2029,24 +2049,7 @@ impl eframe::App for Launcher {
             let (_, found) = add_fonts(ui.ctx(), true);
             self.cjk = Some(found);
         }
-        // Deck mode, as saved.
-        let deck = crate::config::deck_mode(&self.saved.deck_mode);
-        if deck != self.full_screen {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Fullscreen(deck));
-            self.full_screen = deck;
-        }
-        // In full screen, the window's layout scaled up to fill the screen.
         let ctx = ui.ctx().clone();
-        let zoom = if deck {
-            let native = ctx.native_pixels_per_point().unwrap_or(1.0);
-            let pixels = ctx.content_rect().size() * ctx.pixels_per_point() / native;
-            (pixels.x / WINDOW[0]).min(pixels.y / WINDOW[1]).max(1.0)
-        } else {
-            1.0
-        };
-        if (zoom - ctx.zoom_factor()).abs() > 0.01 {
-            ctx.set_zoom_factor(zoom);
-        }
         let full = ui.max_rect();
         // Keep reading the controllers, and the game's start.
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
@@ -2395,6 +2398,22 @@ mod tests {
     }
 
     #[test]
+    fn legacy_launcher_fullscreen_does_not_change_the_game_window() {
+        for mode in ["on", "off", "auto"] {
+            let mut doc: toml_edit::DocumentMut = EXAMPLE.parse().unwrap();
+            doc["general"]["deck_mode"] = toml_edit::value(mode);
+            doc["video"]["fullscreen"] = toml_edit::value(false);
+            doc["video"]["window_size"] = toml_edit::value("1280x960");
+            let settings = Settings::load(&doc);
+            assert!(!settings.fullscreen);
+            settings.store(&mut doc);
+            let saved: crate::config::Config = toml::from_str(&doc.to_string()).unwrap();
+            assert_eq!(saved.video.fullscreen, Some(false));
+            assert_eq!(saved.video.window_size.as_deref(), Some("1280x960"));
+        }
+    }
+
+    #[test]
     fn first_run_enhancements_respect_saved_choices() {
         let mut doc: toml_edit::DocumentMut = EXAMPLE.parse().unwrap();
         let mut s = Settings::load(&doc);
@@ -2496,11 +2515,16 @@ mod tests {
     fn settings_round_trip_through_the_game_parser() {
         let mut doc: toml_edit::DocumentMut = EXAMPLE.parse().unwrap();
         let mut s = Settings::load(&doc);
+        assert!(s.discord && !s.retroachievements);
+        assert_eq!(s.ra_popup_corner, "top-right");
+        assert_eq!(s.ra_popup_seconds, 6);
+        s.ra_popup_corner = "bottom-left".into();
+        s.ra_popup_seconds = 9;
         s.language = Lang::Pt;
         s.confirm_exit = false;
         s.widescreen = true;
         s.discord = false;
-        s.deck_mode = "on".into();
+        s.retroachievements = true;
         s.hd_fonts = false;
         s.discs = [r"D:\Games\PE2 (Disc 1).chd".into(), String::new()];
         s.scale = 6;
@@ -2526,9 +2550,16 @@ mod tests {
         let config: crate::config::Config = toml::from_str(&text).expect("the game reads it");
         assert_eq!(config.general.language.as_deref(), Some("pt"));
         assert_eq!(config.general.confirm_exit, Some(false));
-        assert_eq!(config.general.deck_mode.as_deref(), Some("on"));
+        assert!(doc["general"].get("deck_mode").is_none());
+        assert_eq!(config.video.fullscreen, Some(true));
         assert_eq!(config.video.widescreen, Some(true));
         assert_eq!(config.general.discord, Some(false));
+        assert_eq!(config.general.retroachievements, Some(true));
+        assert_eq!(config.general.ra_popup_corner.as_deref(), Some("bottom-left"));
+        assert_eq!(config.general.ra_popup_seconds, Some(9));
+        assert_eq!(Settings::load(&doc).ra_popup_corner, "bottom-left");
+        assert_eq!(Settings::load(&doc).ra_popup_seconds, 9);
+        assert!(Settings::load(&doc).retroachievements);
         assert_eq!(config.video.hd_fonts, Some(false));
         assert_eq!(config.discs.disc1.as_deref(), Some(Path::new(r"D:\Games\PE2 (Disc 1).chd")));
         assert_eq!(config.discs.disc2, None);

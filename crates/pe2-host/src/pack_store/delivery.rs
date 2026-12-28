@@ -191,12 +191,19 @@ fn receive(
     out.sync_all().map_err(invalid)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackCheck {
+    Existing,
+    Reusing,
+    Final,
+}
+
 pub fn download(
     offer: Option<Release>,
     paths: [String; 2],
     stop: &AtomicBool,
     report: impl Fn(u64, u64) + Sync,
-    checking: impl Fn(u64, u64),
+    checking: impl Fn(PackCheck, u64, u64) + Sync,
 ) -> Result<String, String> {
     let origin = origin().ok_or("Downloads are not yet available.")?;
     let key = disc_key(&paths)?;
@@ -206,7 +213,7 @@ pub fn download(
         offer.or_else(|| catalog::latest(origin)).filter(|r| r.newer_than(&active)).unwrap_or_else(|| active.clone());
     ensure_storage(home)?;
     let dst = target.path(home);
-    if dst.is_file() && verify_file(&dst, &target, &checking).is_ok() {
+    if dst.is_file() && verify_file(&dst, &target, |n, size| checking(PackCheck::Existing, n, size)).is_ok() {
         target.activate(home)?;
         return Ok(format!("Definitive Pack {} is up to date.", target.version()));
     }
@@ -231,7 +238,7 @@ pub(super) fn transfer(
     home: &Path,
     stop: &AtomicBool,
     report: &(impl Fn(u64, u64) + Sync),
-    checking: &impl Fn(u64, u64),
+    checking: &(impl Fn(PackCheck, u64, u64) + Sync),
 ) -> Result<String, String> {
     let size = release.size;
     let dst = release.path(home);
@@ -261,6 +268,9 @@ pub(super) fn transfer(
     if metadata.len() > size {
         f.set_len(0).map_err(invalid)?
     }
+    if previous.is_some() || metadata.len() > 0 {
+        checking(PackCheck::Existing, 0, 0);
+    }
     let plan = if let Some(old) = previous.as_ref()
         && release.newer_than(&active) && !stop.load(Ordering::Relaxed)
     {
@@ -270,12 +280,14 @@ pub(super) fn transfer(
     };
     ranges::fetch(release, agent, origin, key, &mut f, &tmp, previous, plan.as_ref(), stop, report, checking)?;
     drop(f);
-    verify_file(&tmp, release, checking)?;
+    checking(PackCheck::Final, 0, size);
+    let verify = |n, size| checking(PackCheck::Final, n, size);
+    verify_file(&tmp, release, verify)?;
     if stop.load(Ordering::Relaxed) {
         return Err("Installation paused.".into());
     }
     if open_asset(&dst)?.is_some() {
-        if verify_file(&dst, release, |_, _| {}).is_ok() {
+        if verify_file(&dst, release, verify).is_ok() {
             return Ok("The Definitive Pack is up to date.".into());
         }
     }
@@ -299,7 +311,7 @@ fn old_partial_resumes_in_the_new_directory_without_contacting_the_server() {
     let idle = |_, _| {};
     let agent: ureq::Agent = ureq::Agent::config_builder().proxy(None).build().into();
     let paused = AtomicBool::new(true);
-    let result = transfer(&release, &agent, "", &[0; 32], &dir, &paused, &idle, &idle);
+    let result = transfer(&release, &agent, "", &[0; 32], &dir, &paused, &idle, &|_, _, _| {});
     assert!(result.unwrap_err().contains("paused"));
     assert_eq!(saved_path(&dir, &release), part);
     assert_eq!(std::fs::read(&part).unwrap(), b"partial");
@@ -379,7 +391,7 @@ fn local_delivery() {
         ensure_storage(&dir).unwrap();
         let target = baseline.path(&dir);
         std::fs::write(&target, b"previous").unwrap();
-        let result = transfer(&baseline, &agent, &origin, &key, &dir, &stop, &pause, &no_progress);
+        let result = transfer(&baseline, &agent, &origin, &key, &dir, &stop, &pause, &|_, _, _| {});
         assert!(result.unwrap_err().contains("paused"));
         assert_eq!(std::fs::read(&target).unwrap(), b"previous");
         let part = partial(&target, &baseline);
@@ -398,7 +410,7 @@ fn local_delivery() {
         damage.write_all(b"BAD").unwrap();
         drop(damage);
         stop.store(false, Ordering::Relaxed);
-        transfer(&baseline, &agent, &origin, &key, &dir, &stop, &no_progress, &no_progress).unwrap();
+        transfer(&baseline, &agent, &origin, &key, &dir, &stop, &no_progress, &|_, _, _| {}).unwrap();
         assert_eq!(target.metadata().unwrap().len(), baseline.size);
         assert!(!part.exists() && !resume.exists());
         std::fs::remove_file(target).unwrap();
@@ -431,7 +443,7 @@ fn live_pack_install() {
                 eprintln!("{n} of {size}");
             }
         },
-        |_, _| {},
+        |_, _, _| {},
     );
     assert!(result.is_ok(), "{result:?}");
     assert!(installed());

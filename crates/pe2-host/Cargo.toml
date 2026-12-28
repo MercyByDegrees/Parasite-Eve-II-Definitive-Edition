@@ -14,7 +14,7 @@ ab_glyph = "0.2.32"
 chd = "0.3.4"
 claxon = "0.4"
 cpal = "0.15"
-eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "accesskit"] }
+eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "accesskit", "clipboard"] }
 gilrs = "0.11"
 hound = "3.5"
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
@@ -41,4 +41,5 @@ winit = "0.30"
 discord-rich-presence = "1.1.0"
 
 [build-dependencies]
+cc = "1.6.0"
 png = "0.17"

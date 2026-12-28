@@ -77,7 +77,7 @@ fn damaged_local_payload_is_replaced_with_verified_network_bytes() {
         Some(&plan),
         &AtomicBool::new(false),
         &|done, total| reports.lock().unwrap().push((done, total)),
-        &|_, _| {},
+        &|_, _, _| {},
     )
     .unwrap();
     server.join().unwrap();

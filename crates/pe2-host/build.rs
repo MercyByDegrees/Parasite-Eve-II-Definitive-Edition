@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 mod afterglow;
+mod ra_build;
 
 fn main() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -27,6 +28,7 @@ fn main() {
     // Whole-archive: the thunk tables reference every native body, and the
     // game's functions are reached only through them.
     println!("cargo:rustc-link-lib=static:+whole-archive=pe2game");
+    ra_build::build(&root);
 
     // PSX memory is identity-mapped at 0x80000000 and 0x1F800000, so the image
     // must be 32-bit, large-address-aware and loaded at a fixed base that

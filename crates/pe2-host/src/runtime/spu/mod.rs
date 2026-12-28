@@ -220,12 +220,14 @@ fn open_output() -> Result<Output, String> {
             }
         }
     };
+    let mut cue = crate::ra::cue::Mixer::default();
     let mut next_frame = move || -> (f32, f32) {
         pos += step;
         while pos >= 1.0 {
             pos -= 1.0;
             if spu_buf.is_empty() {
                 render(&mut spu_buf, 256);
+                cue.mix(&mut spu_buf);
                 spu_buf.reverse();
             }
             last = spu_buf.pop().unwrap_or((0, 0));

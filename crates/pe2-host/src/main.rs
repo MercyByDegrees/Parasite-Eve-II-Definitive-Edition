@@ -21,6 +21,7 @@ mod mods;
 mod paths;
 mod pause_menu;
 mod present;
+mod ra;
 mod runtime;
 mod settings;
 mod splash;
@@ -561,10 +562,14 @@ fn main() -> ExitCode {
     discord::start();
     // Show the Definitive Edition splash before the publisher intro.
     splash::wait();
+    if !unattended {
+        ra::start(&images);
+    }
 
     // SAFETY: memory and thunks are set up by pc_boot_load.
     let ret = unsafe { ffi::pc_boot_run() };
     dualsense::rumble::shutdown();
+    ra::flush_awards();
     eprintln!("pe2: main() returned {ret}");
     ExitCode::SUCCESS
 }
