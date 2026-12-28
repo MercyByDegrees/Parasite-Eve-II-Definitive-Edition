@@ -1,7 +1,8 @@
 //! Where the player's files go: the settings (pe2.toml), the default memory
 //! cards, screenshots and the game's log.
 //!
-//! They live in one folder, the first of:
+//! RecompLauncher owns the data path during managed runs. Otherwise
+//! the files live in one folder, the first of:
 //!
 //! 1. `PE2_HOME`, when set;
 //! 2. `RECOMPLAUNCHER_DATA`, when set: the game's data folder when
@@ -31,6 +32,10 @@ pub fn user_dir() -> &'static Path {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
         let var = |name: &str| std::env::var_os(name).filter(|d| !d.is_empty());
+        if crate::recomplauncher::managed() {
+            return var("RECOMPLAUNCHER_DATA").map(PathBuf::from)
+                .unwrap_or_else(|| exe_dir().unwrap_or_default().join("recompdata"));
+        }
         if let Some(dir) = var("PE2_HOME").or_else(|| var("RECOMPLAUNCHER_DATA")) {
             return PathBuf::from(dir);
         }

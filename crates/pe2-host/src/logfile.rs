@@ -31,10 +31,11 @@ static MARK_SEEN: AtomicU32 = AtomicU32::new(0);
 const MARK: &[u8] = b"\x01pe2 log drain ";
 
 /// Starts stamping the error output, unless it is a console.
-pub fn start() {
+pub fn start(file: Option<std::fs::File>) {
+    use std::os::windows::io::AsRawHandle;
     // SAFETY: plain handle queries and a pipe of this process's own.
     unsafe {
-        let out = GetStdHandle(STD_ERROR_HANDLE);
+        let out = file.as_ref().map_or_else(|| GetStdHandle(STD_ERROR_HANDLE), AsRawHandle::as_raw_handle);
         if out.is_null() || out == INVALID_HANDLE_VALUE || GetFileType(out) == FILE_TYPE_CHAR {
             return;
         }

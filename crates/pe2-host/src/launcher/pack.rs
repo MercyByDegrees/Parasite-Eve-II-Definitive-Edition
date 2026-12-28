@@ -292,6 +292,11 @@ impl Launcher {
                     lang.t("HD Pack installed", "Pacote HD instalado"),
                     self.hd_version
                 ));
+            } else if crate::recomplauncher::managed() {
+                ui.label(lang.t(
+                    "Optional HD Pack. Choose an existing ZIP or finish to play with the original artwork.",
+                    "Pacote HD opcional. Escolha um ZIP existente ou conclua para jogar com a arte original.",
+                ));
             } else {
                 ui.label(lang.t(
                     "Install the HD Pack to play. Download it or choose an existing ZIP.",

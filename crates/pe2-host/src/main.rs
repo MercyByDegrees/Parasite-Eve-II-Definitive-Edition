@@ -23,6 +23,7 @@ mod paths;
 mod pause_menu;
 mod present;
 mod ra;
+mod recomplauncher;
 mod runtime;
 mod settings;
 mod splash;
@@ -43,6 +44,7 @@ mod ffi {
 }
 
 const USAGE: &str = "usage: pe2 [disc 1 image] [disc 2 image]\n\
+                     or: PE2DE.exe --disc1=<image> --disc2=<image>\n\
                      Images are your own Parasite Eve II (USA) dumps, as .cue or .chd (or the\n\
                      Brazilian Portuguese fan translation's).\n\
                      Without arguments, the launcher opens; with --play, pe2.toml's [discs]\n\
@@ -417,8 +419,19 @@ fn main() -> ExitCode {
         return dualsense::check();
     }
     drop_own_console();
-    logfile::start();
     let mut images: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    let managed = recomplauncher::managed();
+    let named = recomplauncher::disc_args(&images);
+    // Easy Setup bypasses the launcher that normally opens the game log.
+    logfile::start((managed && named.is_some()).then(paths::new_log).and_then(Result::ok));
+    if let Some(result) = named {
+        let Ok(discs) = result else {
+            eprintln!("{USAGE}");
+            logfile::drain();
+            return ExitCode::from(20);
+        };
+        images = discs.into();
+    }
     if let Some(code) = indexed_tool(&images) {
         return code;
     }
@@ -471,6 +484,10 @@ fn main() -> ExitCode {
             Ok(d) => discs.push(d),
             Err(err) => {
                 eprintln!("pe2: {}: {err}", image.display());
+                if managed {
+                    logfile::drain();
+                    return ExitCode::from(20);
+                }
                 return ExitCode::FAILURE;
             }
         }
@@ -494,12 +511,24 @@ fn main() -> ExitCode {
         && let Some(problem) = wrong_disc(&images, &mut discs)
     {
         eprintln!("pe2: {problem}");
+        if managed {
+            logfile::drain();
+            return ExitCode::from(20);
+        }
         if !unattended {
             show_error(&problem);
         }
         return ExitCode::FAILURE;
     }
-    if !extract && !tests && !pack_store::ready_to_play() {
+    if managed && !extract && !tests {
+        let card = runtime::memcard::card_path();
+        if !recomplauncher::prepare_card(paths::user_dir(), &card) {
+            eprintln!("pe2: check the memory card in recompdata/memcards: {}", card.display());
+            logfile::drain();
+            return ExitCode::from(21);
+        }
+    }
+    if !extract && !tests && !pack_store::ready_to_play() && !managed {
         let problem = "The HD Pack is required. Open PE2DE Setup to install or repair it.";
         eprintln!("pe2: {problem}");
         if !unattended {

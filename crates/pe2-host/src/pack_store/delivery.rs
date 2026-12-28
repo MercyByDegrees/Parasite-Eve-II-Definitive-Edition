@@ -14,7 +14,8 @@ use std::{
 const SERVICE: Option<&str> = option_env!("PE2DE_PACK_ORIGIN");
 
 pub(super) fn origin() -> Option<&'static str> {
-    SERVICE.filter(|s| *s == "https://packs.pe2de.com")
+    // Both update checks and the pack download require this origin.
+    SERVICE.filter(|s| *s == "https://packs.pe2de.com" && !crate::recomplauncher::managed())
 }
 pub fn available() -> bool {
     origin().is_some()

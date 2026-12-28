@@ -209,6 +209,9 @@ static CONFIG: OnceLock<Config> = OnceLock::new();
 pub fn get() -> &'static Config {
     CONFIG.get_or_init(|| {
         let mut config = load();
+        if crate::recomplauncher::managed() && std::env::var("RECOMPLAUNCHER_MODE").as_deref() == Ok("bigpicture") {
+            config.video.fullscreen.get_or_insert(true);
+        }
         if let Ok(name) = std::env::var("PE2_LAUNCH_CONTROLLER") {
             config.input.controller = Some(name);
         }

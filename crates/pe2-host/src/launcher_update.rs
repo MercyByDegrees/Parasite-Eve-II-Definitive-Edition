@@ -148,6 +148,7 @@ pub fn start(o: Offer) -> Receiver<Result<PathBuf, String>> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let result = (|| {
+            ensure(!crate::recomplauncher::managed())?;
             let exe = std::env::current_exe()?;
             ensure(exe.file_name() == Some(EXE.as_ref()))?;
             let bytes = package(&o, |url| fetch(url, o.size, 300))
@@ -159,11 +160,13 @@ pub fn start(o: Offer) -> Receiver<Result<PathBuf, String>> {
     rx
 }
 pub fn launch(stage: &Path) -> io::Result<()> {
+    ensure(!crate::recomplauncher::managed())?;
     cmd(&stage.join("apply.exe")).arg(APPLY).arg(std::process::id().to_string()).spawn()?;
     Ok(())
 }
 fn allowed(name: &str) -> bool {
     name == EXE
+        || name == "recomplauncher.json"
         || name.strip_prefix("licenses/").is_some_and(|n| {
             (n.starts_with("LICENSE") || n.starts_with("THIRD-PARTY"))
                 && n.ends_with(".txt")
@@ -305,6 +308,9 @@ pub fn entry() -> Option<ExitCode> {
     if args.next()?.to_str()? != APPLY {
         return None;
     }
+    if crate::recomplauncher::managed() {
+        return Some(ExitCode::FAILURE);
+    }
     let Some(pid) = args.next().and_then(|s| s.to_str()?.parse::<u32>().ok()) else { return Some(ExitCode::FAILURE) };
     Some(match apply(pid) {
         Ok(()) => ExitCode::SUCCESS,
@@ -361,11 +367,15 @@ mod tests {
             "memcards/a.mcd",
             "licenses/LICENSE.txt:stream.txt",
             "PE2DE.exe.dll",
+            "other.json",
+            "licenses/recomplauncher.json",
+            "recomplauncher.json.exe",
         ] {
             assert!(!allowed(path));
         }
         assert!(allowed("licenses/THIRD-PARTY-NOTICES.txt"));
         assert!(allowed(EXE));
+        assert!(allowed("recomplauncher.json"));
     }
     #[test]
     fn rollback_on_failed_restart() {
@@ -373,7 +383,7 @@ mod tests {
         fs::create_dir(&home).unwrap();
         let dir = home.join("staging");
         fs::create_dir_all(dir.join("licenses")).unwrap();
-        let paths = [String::from("licenses/LICENSE.txt"), EXE.to_owned()];
+        let paths = [String::from("licenses/LICENSE.txt"), String::from("recomplauncher.json"), EXE.to_owned()];
         for name in &paths {
             write_new(&dir.join(name), b"new").unwrap();
         }
@@ -388,6 +398,7 @@ mod tests {
         );
         assert_eq!(fs::read(home.join(EXE)).unwrap(), b"working");
         assert!(!home.join(&paths[0]).exists());
+        assert!(!home.join(&paths[1]).exists());
         assert_eq!(fs::read(home.join("slot1.mcd")).unwrap(), b"save");
         fs::remove_dir_all(home).unwrap();
     }

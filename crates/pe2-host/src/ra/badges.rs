@@ -33,10 +33,14 @@ fn queue(job: Job) {
     let sender = WORKER.get_or_init(|| {
         let (tx, rx) = mpsc::channel();
         let _ = thread::Builder::new().name("ra-badges".into()).spawn(move || {
-            let cache = std::env::var_os("LOCALAPPDATA")
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .map(|p| p.join("PE2DE/Cache/RetroAchievements/Badges"));
+            let cache = if crate::recomplauncher::managed() {
+                Some(crate::paths::user_dir().join("cache/RetroAchievements/Badges"))
+            } else {
+                std::env::var_os("LOCALAPPDATA")
+                    .map(PathBuf::from)
+                    .filter(|p| p.is_absolute())
+                    .map(|p| p.join("PE2DE/Cache/RetroAchievements/Badges"))
+            };
             let agent = media_agent();
             let mut art = HashMap::new();
             for job in rx {

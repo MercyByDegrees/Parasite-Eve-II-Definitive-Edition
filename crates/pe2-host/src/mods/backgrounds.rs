@@ -128,7 +128,13 @@ pub(super) fn resolve_background_places(discs: &[PathBuf]) {
             BackgroundName::Hash(_) => None,
         })
         .collect();
-    let cache = crate::paths::user_file("background-places.tsv");
+    let cache = if crate::recomplauncher::managed() {
+        let dir = crate::paths::user_file("cache");
+        let _ = std::fs::create_dir_all(&dir);
+        dir.join("background-places.tsv")
+    } else {
+        crate::paths::user_file("background-places.tsv")
+    };
     let signature = discs_signature(discs);
     let mut known = read_places(&cache, &signature);
     known.retain(|place, _| wanted.contains(place));

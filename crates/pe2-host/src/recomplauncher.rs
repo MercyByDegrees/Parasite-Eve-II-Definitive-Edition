@@ -1,0 +1,126 @@
+//! Only RecompLauncher sessions use its data folder and disable updates.
+//! The named input arguments are also usable by hand to diagnose disc setup.
+use std::path::{Path, PathBuf};
+
+pub fn managed() -> bool {
+    std::env::var_os("RECOMPLAUNCHER").as_deref() == Some(std::ffi::OsStr::new("1"))
+}
+
+/// Leave positional paths, --play and the normal launcher untouched. Never
+/// fill a missing named input from the player's saved [discs] configuration.
+pub fn disc_args(args: &[PathBuf]) -> Option<Result<[PathBuf; 2], ()>> {
+    let is_disc = |p: &PathBuf| p.to_str().is_some_and(|s| s.starts_with("--disc1=") || s.starts_with("--disc2="));
+    if !args.iter().any(is_disc) {
+        return None;
+    }
+    let mut discs = [PathBuf::new(), PathBuf::new()];
+    for arg in args {
+        let Some((key, path)) = arg.to_str().and_then(|a| a.split_once('=')) else { return Some(Err(())) };
+        let slot = match key {
+            "--disc1" => &mut discs[0],
+            "--disc2" => &mut discs[1],
+            _ => return Some(Err(())),
+        };
+        if path.is_empty() || !slot.as_os_str().is_empty() {
+            return Some(Err(()));
+        }
+        *slot = PathBuf::from(path);
+    }
+    Some(if args.len() == 2 { Ok(discs) } else { Err(()) })
+}
+
+/// A managed card must stay in the folder that RecompLauncher backs up.
+pub fn local_card(home: &Path, path: &Path) -> bool {
+    path.parent().is_some_and(|dir| dir == home.join("memcards")) && path.file_name().is_some()
+}
+
+/// Easy Setup bypasses PE2DE's slot validation. Never silently replace
+/// malformed cards or create blank copies of a missing custom card.
+pub fn prepare_card(home: &Path, path: &Path) -> bool {
+    use crate::runtime::memcard;
+    if path == memcard::default_path(home, 0) {
+        memcard::create_default(path).is_ok()
+    } else {
+        local_card(home, path) && memcard::check_image(path).is_ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn easy_setup_inputs() {
+        let parse = |args: &[&str]| disc_args(&args.iter().map(PathBuf::from).collect::<Vec<_>>());
+        let first = r"--disc1=D:\My Games\日本語=1.chd";
+        let second = r"--disc2=C:\Disc 2.cue";
+        let expected = [PathBuf::from(&first[8..]), PathBuf::from(&second[8..])];
+        assert_eq!(parse(&[first, second]), Some(Ok(expected.clone())));
+        assert_eq!(parse(&[second, first]), Some(Ok(expected)));
+        for args in [
+            vec![first],
+            vec![first, first],
+            vec![first, "--disc2="],
+            vec![first, "b.cue"],
+            vec![first, second, "--play"],
+        ] {
+            assert_eq!(parse(&args), Some(Err(())));
+        }
+        for args in [vec![], vec!["--play"], vec!["a.cue", "b.chd"]] {
+            assert_eq!(parse(&args), None);
+        }
+    }
+
+    #[test]
+    fn managed_cards_protect_custom_and_damaged_images() {
+        let home = std::env::temp_dir().join(format!("pe2de-managed-{}", std::process::id()));
+        let card = crate::runtime::memcard::default_path(&home, 0);
+        let custom = home.join("memcards/custom.mcd");
+        assert!(!prepare_card(&home, &custom));
+        assert!(!custom.exists());
+        assert!(prepare_card(&home, &card));
+        std::fs::rename(&card, &custom).unwrap();
+        assert!(prepare_card(&home, &custom));
+        std::fs::write(&card, b"damaged").unwrap();
+        assert!(!prepare_card(&home, &card));
+        assert_eq!(std::fs::read(&card).unwrap(), b"damaged");
+        std::fs::remove_file(card).unwrap();
+        std::fs::remove_file(custom).unwrap();
+        std::fs::remove_dir(home.join("memcards")).unwrap();
+        std::fs::remove_dir(home).unwrap();
+    }
+
+    #[test]
+    fn managed_environment() {
+        // Child test processes get isolated environments and OnceLocks.
+        const CHILD: &str = "PE2_TEST_MANAGED";
+        if let Ok(mode) = std::env::var(CHILD) {
+            let active = mode == "1";
+            assert_eq!(managed(), active);
+            assert_eq!(crate::paths::user_dir(), Path::new(if active { "managed" } else { "standalone" }));
+            if active {
+                assert!(!crate::pack_store::available());
+                assert!(crate::pack_store::check_installed().is_none());
+                assert!(crate::launcher_update::check().is_none());
+                assert_eq!(crate::config::get().video.fullscreen, Some(true));
+                let data = crate::paths::user_dir();
+                assert!(local_card(data, &crate::runtime::memcard::default_path(data, 0)));
+                assert!(!local_card(data, Path::new("standalone/memcards/save.mcd")));
+                assert!(!local_card(data, Path::new("managed/memcards/../outside.mcd")));
+            }
+            return;
+        }
+        for mode in ["1", "0"] {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "recomplauncher::tests::managed_environment"])
+                .env(CHILD, mode)
+                .env("RECOMPLAUNCHER", mode)
+                .env("RECOMPLAUNCHER_MODE", "bigpicture")
+                .env("RECOMPLAUNCHER_DATA", "managed")
+                .env("PE2_HOME", "standalone")
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
+    }
+}

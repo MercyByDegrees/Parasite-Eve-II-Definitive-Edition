@@ -246,7 +246,7 @@ fn shown_path(p: &std::path::Path) -> String {
 /// Formats a picked path for `pe2.toml`: in portable mode, stores paths under
 /// the data folder relatively (with `/`) so moving the folder keeps working.
 fn setting_path(p: &std::path::Path) -> String {
-    if crate::paths::is_portable()
+    if (crate::paths::is_portable() || crate::recomplauncher::managed())
         && let Ok(rel) = p.strip_prefix(crate::paths::user_dir())
     {
         return rel.display().to_string().replace('\\', "/");
@@ -588,6 +588,9 @@ impl Settings {
         for (i, card) in self.cards.iter().enumerate() {
             let card = card.trim();
             let path = if card.is_empty() { memcard::default_path(root, i) } else { root.join(card) };
+            if crate::recomplauncher::managed() && !crate::recomplauncher::local_card(root, &path) {
+                return Err("Copy the card to recompdata/memcards and choose it there.".into());
+            }
             if card.is_empty() && !path.try_exists().map_err(|e| format!("{}: {e}", path.display()))? {
                 missing.push(path);
             } else {
@@ -830,7 +833,7 @@ impl Launcher {
             install_status: None,
         };
         launcher.recheck();
-        launcher.screen = start_screen(launcher.saved_disc_ready, launcher.both_discs_ready(), launcher.hd_installed);
+        launcher.screen = start_screen(launcher.saved_disc_ready, launcher.both_discs_ready(), launcher.pack_ready());
         launcher
     }
 
@@ -916,7 +919,7 @@ impl Launcher {
     /// show what went wrong.
     fn play(&mut self, ctx: &egui::Context, window: Option<isize>) {
         crate::dualsense::rumble::cancel_test();
-        if !self.hd_installed || !crate::pack_store::installed() {
+        if !crate::recomplauncher::managed() && (!self.hd_installed || !crate::pack_store::installed()) {
             self.hd_installed = false;
             self.edit = self.saved.clone();
             self.recheck();
@@ -1065,7 +1068,7 @@ impl Launcher {
             );
         }
         let mut buttons = vec![
-            (Icon::Play, lang.t("Play", "Jogar"), ready && self.hd_installed && !running),
+            (Icon::Play, lang.t("Play", "Jogar"), ready && self.pack_ready() && !running),
             (Icon::Settings, lang.t("Settings", "Configurações"), !running),
             (Icon::Controls, lang.t("Controls", "Controles"), !running),
             (Icon::Setup, lang.t("Setup", "Configuração inicial"), !running),
@@ -1147,7 +1150,7 @@ impl Launcher {
             lang.t("Starting the game...", "Iniciando o jogo...")
         } else if running {
             lang.t("The game is running.", "O jogo está rodando.")
-        } else if !self.hd_installed {
+        } else if !self.pack_ready() {
             lang.t("Install the HD Pack in Setup.", "Instale o Pacote HD na configuração.")
         } else if !ready {
             lang.t("Choose the disc images in Setup.", "Escolha as imagens dos discos na Configuração inicial.")
@@ -1239,7 +1242,13 @@ impl Launcher {
             "Choose an existing .mcd file for either slot. PE2DE uses it in place. The game saves and loads in Slot 1. Slot 2 is a spare.",
             "Escolha um arquivo .mcd para usar no local original em qualquer slot. O PE2DE salva e carrega no Slot 1. O Slot 2 é reserva.",
         ));
-        if crate::paths::is_portable() {
+        if crate::recomplauncher::managed() {
+            ui.label(lang.t(
+                "Copy custom cards into recompdata/memcards before choosing them. Leave a slot blank for a default card.",
+                "Copie os cartões para recompdata/memcards antes de escolher. Deixe um campo vazio para o cartão padrão.",
+            ));
+            ui.weak(shown_path(&crate::paths::user_dir().join("memcards")));
+        } else if crate::paths::is_portable() {
             ui.label(lang.t(
                 "PE2DE creates one card per empty slot in the memcards folder beside PE2DE.exe. Existing cards are kept.",
                 "Deixe ambos em branco para ter dois cartões. O PE2DE cria um cartão por slot vazio na pasta memcards ao lado de PE2DE.exe e mantém os cartões existentes.",
@@ -1427,7 +1436,7 @@ impl Launcher {
                         go = Some(Screen::Setup(step + 1));
                     }
                 }
-            } else if self.hd_installed && self.focus.primary(ui, lang.t("Finish", "Concluir"), discs_ok) {
+            } else if self.pack_ready() && self.focus.primary(ui, lang.t("Finish", "Concluir"), discs_ok) {
                 self.save();
                 if self.message.is_none() { go = Some(Screen::Main); }
             }
@@ -1459,9 +1468,15 @@ impl Launcher {
         self.focus.reset();
     }
 
+    // Skip Easy Setup still opens this window. The HD Pack is optional
+    // under RecompLauncher and can be imported from a local ZIP.
+    fn pack_ready(&self) -> bool {
+        self.hd_installed || crate::recomplauncher::managed()
+    }
+
     /// Use the last explicit disc check. Setup runs this on every repaint.
     fn saved_ready(&self) -> bool {
-        self.hd_installed && self.saved_disc_ready
+        self.pack_ready() && self.saved_disc_ready
     }
 
     /// The Enhancements tab groups the gameplay options.
