@@ -62,15 +62,15 @@ pub fn key_code(name: &str) -> Option<KeyCode> {
     KEYS.iter().copied().find(|k| format!("{k:?}") == name)
 }
 
+pub const PAD_BUTTONS: [Button; 19] = {
+    use Button::*;
+    [South, East, North, West, C, Z, LeftTrigger, LeftTrigger2, RightTrigger, RightTrigger2, Select, Start, Mode,
+        LeftThumb, RightThumb, DPadUp, DPadDown, DPadLeft, DPadRight]
+};
+
 /// The controller button a name stands for.
 pub fn pad_button(name: &str) -> Option<Button> {
-    use Button::*;
-    [
-        South, East, North, West, C, Z, LeftTrigger, LeftTrigger2, RightTrigger, RightTrigger2, Select, Start, Mode,
-        LeftThumb, RightThumb, DPadUp, DPadDown, DPadLeft, DPadRight,
-    ]
-    .into_iter()
-    .find(|b| format!("{b:?}") == name)
+    PAD_BUTTONS.into_iter().find(|b| format!("{b:?}") == name)
 }
 
 /// A key's name for display ("KeyZ" -> "Z", "Digit1" -> "1").
@@ -221,15 +221,6 @@ pub fn keyboard() -> Vec<(KeyCode, u16)> {
             let name = config.get(b.name).map_or(b.key, String::as_str);
             key_code(name).filter(|_| !RESERVED_KEYS.contains(&name)).map(|k| (k, b.bit))
         })
-        .collect()
-}
-
-/// The controller mapping in use.
-pub fn gamepad() -> Vec<(Button, u16)> {
-    let config = &crate::config::get().input.gamepad;
-    BUTTONS
-        .iter()
-        .filter_map(|b| pad_button(config.get(b.name).map_or(b.pad, String::as_str)).map(|p| (p, b.bit)))
         .collect()
 }
 

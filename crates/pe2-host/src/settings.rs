@@ -498,7 +498,7 @@ fn rows(category: i32) -> Vec<usize> {
 
 /// Texts handed to the game: made once each, kept while it runs (the menu
 /// draws them every frame).
-fn text(s: &str) -> *const u8 {
+pub(crate) fn text(s: &str) -> *const u8 {
     use std::collections::HashMap;
     use std::sync::Mutex;
     static TEXTS: OnceLock<Mutex<HashMap<String, CString>>> = OnceLock::new();
@@ -660,6 +660,7 @@ fn save() -> Result<(), String> {
             Value::Str(s) => toml_edit::value(s),
         };
     }
+    crate::gamepad::menu::store(&mut doc);
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }

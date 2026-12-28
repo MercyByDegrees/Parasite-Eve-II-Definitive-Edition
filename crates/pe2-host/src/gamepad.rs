@@ -19,6 +19,8 @@ use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 
 use crate::xinput::{Pad, XInput};
 
+pub(crate) mod menu;
+
 /// Buttons held on the controller, PSX bit layout (1 = pressed).
 pub static BUTTONS: AtomicU16 = AtomicU16::new(0);
 /// Stick positions in DualShock wire order (right X, right Y, left X,
@@ -189,12 +191,6 @@ fn stick_bytes(value: impl Fn(Axis) -> f32, left: Option<(WalkRun, f32)>) -> u32
 /// travel, unless pe2.toml's [input] trigger_press says otherwise: a light
 /// press, as the game was made for plain buttons (#48).
 pub const TRIGGER_PRESS: i64 = 15;
-
-/// [input] trigger_press as a part of the travel. Above the dead zone gilrs
-/// takes off (0.1), and below the end some worn triggers no longer reach.
-fn trigger_limit() -> f32 {
-    crate::config::get().input.trigger_press.unwrap_or(TRIGGER_PRESS).clamp(15, 95) as f32 / 100.0
-}
 
 /// An analog trigger (L2, R2) read as the button it is to the game. gilrs
 /// calls it pressed from 0.75 of its travel, and that limit is left alone:
@@ -539,11 +535,11 @@ impl GilrsPads {
         }
     }
 
-    fn publish(&self, id: usize, map: &[(Button, u16)], points: Option<WalkRun>) {
+    fn publish(&self, id: usize, live: &mut menu::Live, points: Option<WalkRun>) {
         let pad = self.gilrs.gamepads().find(|(i, _)| usize::from(*i) == id).map(|(_, p)| p);
         let held = self.triggers.get(id).map_or([None; 2], |t| t.map(|t| t.known()));
         let dead = pad.and_then(|p| p.deadzone(p.axis_code(Axis::LeftStickX)?)).unwrap_or(0.0);
-        publish(map, points.map(|w| (w, dead)), pad.map(|p| {
+        publish(live, points.map(|w| (w, dead)), pad.map(|p| {
             (move |b| by_trigger(b, held).unwrap_or_else(|| p.is_pressed(b)), move |a| p.value(a))
         }));
     }
@@ -680,9 +676,9 @@ impl Backend {
 }
 
 /// Publishes a controller read whole (the native DualSense's, XInput's).
-fn publish_pad(pad: Option<Pad>, triggers: [Trigger; 2], map: &[(Button, u16)], points: Option<WalkRun>) {
+fn publish_pad(pad: Option<Pad>, triggers: [Trigger; 2], live: &mut menu::Live, points: Option<WalkRun>) {
     let held = triggers.map(|t| t.known());
-    publish(map, points.map(|w| (w, 0.0)), pad.map(|p| {
+    publish(live, points.map(|w| (w, 0.0)), pad.map(|p| {
         (move |b| by_trigger(b, held).unwrap_or_else(|| p.is_pressed(b)), move |a| p.value(a))
     }));
 }
@@ -697,12 +693,9 @@ fn set_native_active(active: bool) {
 }
 
 fn run() {
-    let wanted = wanted();
-    let map = crate::controls::gamepad();
-    let limit = trigger_limit();
-    let points = walk_run();
+    let use_native = menu::LIVE.lock().unwrap().wanted.as_deref() == Some(crate::dualsense::NAME);
     let mut native = NativePad {
-        on: wanted == Some(crate::dualsense::NAME),
+        on: use_native,
         pad: None,
         seen: None,
         triggers: [Trigger::AT_ZERO; 2],
@@ -726,6 +719,7 @@ fn run() {
             picker.used(Source::Native);
         }
         let state = if separate { NativeState::Off } else { native.state() };
+        let limit = menu::LIVE.lock().unwrap().limit();
         backend.poll(limit, |p| {
             if !p.dualsense || state == NativeState::Off {
                 any_used = true;
@@ -736,20 +730,24 @@ fn run() {
         native.triggers[0].update(l2, limit);
         native.triggers[1].update(r2, limit);
 
-        let active = picker.pick(wanted, state, backend.pads());
+        let mut live = menu::LIVE.lock().unwrap();
+        let active = picker.pick(live.preference(), state, backend.pads());
+        live.refresh(backend.pads(), state, active);
+        let points = live.points();
         set_native_active(active == Some(Source::Native));
         let id = match active {
             Some(Source::Pad(id)) => Some(id),
             _ => None,
         };
         match (id, &backend) {
-            (Some(id), Backend::Gilrs(g)) => g.publish(id, &map, points),
-            (Some(id), Backend::XInput(x)) => publish_pad(x.last[id], x.triggers[id], &map, points),
+            (Some(id), Backend::Gilrs(g)) => g.publish(id, &mut live, points),
+            (Some(id), Backend::XInput(x)) => publish_pad(x.last[id], x.triggers[id], &mut live, points),
             _ => {
                 let pad = native.pad.filter(|_| active == Some(Source::Native));
-                publish_pad(pad, native.triggers, &map, points);
+                publish_pad(pad, native.triggers, &mut live, points);
             }
         }
+        drop(live);
         let used = any_used && active == picker.used.last().copied();
         if history.update(active, used, Instant::now()) {
             let pad = id.and_then(|id| backend.pads().iter().find(|p| p.id == id));
@@ -760,16 +758,6 @@ fn run() {
     }
 }
 
-/// The controller pe2.toml's [input] controller names, if any.
-fn wanted() -> Option<&'static str> {
-    crate::config::get()
-        .input
-        .controller
-        .as_deref()
-        .filter(|n| !n.is_empty() && *n != "auto")
-        .map(crate::dualsense::controller_name)
-}
-
 /// The vibration asked for, unless the setting is off (it may change at
 /// any time, from the Option menu).
 fn rumble_wanted() -> u32 {
@@ -777,29 +765,20 @@ fn rumble_wanted() -> u32 {
     if vibration { RUMBLE.load(Ordering::SeqCst) } else { 0 }
 }
 
-/// [input] stick_walk and stick_run.
-fn walk_run() -> Option<WalkRun> {
-    let input = &crate::config::get().input;
-    WalkRun::new(input.stick_walk, input.stick_run)
-}
-
 /// Port 1's controller, by its buttons and sticks, or none. `left` as in
 /// stick_bytes, for modern movement (which may change at any time, from the
 /// Option menu).
 fn publish(
-    map: &[(Button, u16)],
+    live: &mut menu::Live,
     left: Option<(WalkRun, f32)>,
     pad: Option<(impl Fn(Button) -> bool, impl Fn(Axis) -> f32)>,
 ) {
     let left = left.filter(|_| crate::controls::modern_movement());
     match pad {
         Some((pressed, value)) => {
-            let held = map
-                .iter()
-                .filter(|(b, _)| pressed(*b))
-                .fold(0, |a, (_, bit)| a | bit);
-            let sticks = stick_bytes(value, left);
-            BUTTONS.store(held, Ordering::SeqCst);
+            let held = live.sample(pressed);
+            let sticks = if held.is_some() { stick_bytes(value, left) } else { 0x8080_8080 };
+            BUTTONS.store(held.unwrap_or(0), Ordering::SeqCst);
             STICKS.store(sticks, Ordering::SeqCst);
             CONNECTED.store(true, Ordering::SeqCst);
         }

@@ -130,6 +130,8 @@ pub fn cancel_test() {
 
 pub fn game(value: u32) {
     with_state(|s| {
+        // Game frames keep refreshing the motors while Option is open.
+        if matches!(s.request, Request::Test(_)) { return; }
         s.request = if value == 0 { Request::Idle } else { Request::Game(value, Instant::now()) };
     });
 }

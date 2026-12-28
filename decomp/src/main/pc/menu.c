@@ -50,12 +50,21 @@ extern s32       pc_options_needs_restart(s32 category, s32 row, s32 ever);
 extern const u8* pc_options_restart_text(void);
 extern void      pc_options_change(s32 category, s32 row, s32 delta);
 extern void      pc_options_save(void);
+extern const u8* pc_pad_text(s32 page, s32 row, s32 part);
+extern void      pc_pad_change(s32 page, s32 row, s32 delta);
+extern s32       pc_pad_can_switch(void);
+extern s32       pc_pad_waiting(s32 cancel);
+extern void      pc_pad_leave(s32 reset);
 
 /* ui.c: the shared option-dialog state, kept across the menu. */
 extern void pcUiSaveState(void);
 extern void pcUiRestoreState(void);
 enum { PC_MENU_CLOSED, PC_MENU_SETTINGS, PC_MENU_SAVE };
-enum { OPTION_ROOT = -1, OPTION_VIDEO, OPTION_AUDIO, OPTION_CONTROLS, OPTION_GAMEPLAY, OPTION_CHEATS };
+enum { OPTION_ROOT = -1, OPTION_VIDEO, OPTION_AUDIO, OPTION_CONTROLS, OPTION_GAMEPLAY, OPTION_CHEATS,
+       OPTION_PAD, OPTION_FACE, OPTION_OTHER };
+enum { PAD_TITLE, PAD_LABEL, PAD_VALUE, PAD_HINT };
+enum { PAD_ROWS = 8, PAD_VIBRATION = 4, PAD_TEST = 5, PAD_FACE = 6, PAD_OTHER = 7 };
+static s32 _gPcPadWaiting;
 enum { ASK_NONE, ASK_DEFAULTS, ASK_TITLE, ASK_QUIT };
 
 static const u8 _gPcMenuSaveText[] = "Save";
@@ -279,6 +288,7 @@ static s32 _pcMenuOriginalRow(s32 index)
 static const u8* _pcMenuPageTitle(void)
 {
     return _gPcMenuAsk || _gPcMenuCategory == OPTION_ROOT ? _gPcQuestions[_gPcMenuAsk] :
+           _gPcMenuCategory >= OPTION_PAD ? pc_pad_text(_gPcMenuCategory - OPTION_PAD, 0, PAD_TITLE) :
            pc_options_category(_gPcMenuCategory, 0);
 }
 
@@ -302,12 +312,17 @@ static void _pcMenuPage(UiObject* object, s32 category, s32 ask, s32 selected)
     } else if (category == OPTION_ROOT) {
         rows = pc_options_categories() + 1 + _gPcMenuPlaying;
         width = 164;
+    } else if (category >= OPTION_PAD) {
+        width = 268;
+        rows = PAD_ROWS + 1;
+        _gPcMenuCaretWidth = textMeasureLineWidth(_gPcMenuCaretLeft) + PC_MENU_CARET_GAP_PIXELS;
     } else {
         _gPcMenuHostRows = pc_options_count(category);
         rows = _gPcMenuHostRows + 1; // Restore Defaults
         while (_pcMenuOriginalRow(rows - _gPcMenuHostRows - 1) >= 0) {
             rows++;
         }
+        if (category == OPTION_CONTROLS) rows++;
         // Keep labels aligned, allowing space for translated choices and the
         // restart suffix. The native sound and pace rows start at x=120.
         _gPcMenuCaretWidth = textMeasureLineWidth(_gPcMenuCaretLeft) + PC_MENU_CARET_GAP_PIXELS;
@@ -356,6 +371,43 @@ static void _pcMenuPage(UiObject* object, s32 category, s32 ask, s32 selected)
     _pcMenuFitTitle(panel, _pcMenuPageTitle());
 }
 
+// Device names, bindings and the motor test can change on the input
+// thread. Measure their current value instead of caching a fixed choice list.
+static void _pcMenuDrawPadRow(UiList* list, UiObject* object)
+{
+    s32 page = _gPcMenuCategory - OPTION_PAD;
+    s32 row = list->currentItemIndex;
+    s32 x = object->panel.contentLeft.signedValue;
+    s32 y = list->rowTextY.signedValue;
+    s32 selected = list->selectedItemIndex == row;
+    s32 adjustable = page != 0 || (row < PAD_TEST && (row != 0 || pc_pad_can_switch()));
+    const u8* value = pc_pad_text(page, row, PAD_VALUE);
+    s32 width = textMeasureLineWidth(value);
+    u32 dim = uiGetTextColor(object, USER_INTERFACE_TEXT_COLOR_DIMMED);
+    s32 delta;
+
+    textDrawUiLine(object, x + 6, y, pc_pad_text(page, row, PAD_LABEL), list->colorRgb, TEXT_DRAW_OUTLINED, TEXT_ALIGNMENT_LEFT);
+    x += 138;
+    if (width + 2 * _gPcMenuCaretWidth > 124) x -= width + 2 * _gPcMenuCaretWidth - 124;
+    if (selected && adjustable && !_gPcPadWaiting) {
+        textDrawUiLine(object, x, y, _gPcMenuCaretLeft, dim, TEXT_DRAW_OUTLINED, TEXT_ALIGNMENT_LEFT);
+        textDrawUiLine(object, x + _gPcMenuCaretWidth + width + PC_MENU_CARET_GAP_PIXELS, y,
+                       _gPcMenuCaretRight, dim, TEXT_DRAW_OUTLINED, TEXT_ALIGNMENT_LEFT);
+    }
+    textDrawUiLine(object, x + _gPcMenuCaretWidth, y, value, uiGetTextColor(object, USER_INTERFACE_TEXT_COLOR_NORMAL),
+                   TEXT_DRAW_OUTLINED, TEXT_ALIGNMENT_LEFT);
+    if (selected && _gPcMenuNative) uiSetPromptText(pc_pad_text(page, row, PAD_HINT), 0, 0);
+    if (_gPcPadWaiting || list->rowInputEnabled != USER_INTERFACE_LIST_ROW_ACTIVE) return;
+    delta = padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, PAD_BUTTON_RIGHT) ? 1 :
+            padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, PAD_BUTTON_LEFT) ? -1 : 0;
+    if (adjustable && delta) {
+        pc_pad_change(page, row, delta);
+        sndEvtRequestScriptStart(SOUND_MENU_CURSOR, 0, 0);
+    } else if ((page != 0 || row >= PAD_VIBRATION) && padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, gPadConfirmButtonMask)) {
+        _gPcMenuActivated = row;
+    }
+}
+
 static void _pcMenuDrawOptionRow(UiList* list, UiObject* object)
 {
     static const u8* const help[] = {
@@ -385,6 +437,18 @@ static void _pcMenuDrawOptionRow(UiList* list, UiObject* object)
             label = _gPcMenuQuitGameText;
             hint = (const u8*)"Close the game.";
         }
+    } else if (_gPcMenuCategory >= OPTION_PAD && row < PAD_ROWS) {
+        _pcMenuDrawPadRow(list, object);
+        return;
+    } else if (_gPcMenuCategory > OPTION_PAD) {
+        label = (const u8*)"Back";
+        hint = (const u8*)"Return to controller settings.";
+    } else if (_gPcMenuCategory == OPTION_PAD) {
+        label = _gPcMenuDefaults;
+        hint = (const u8*)"Reset controller and all bindings.";
+    } else if (_gPcMenuCategory == OPTION_CONTROLS && row == _gPcMenuHostRows) {
+        label = pc_pad_text(0, 0, PAD_TITLE);
+        hint = (const u8*)"Select, adjust or remap a pad.";
     } else if (row < _gPcMenuHostRows) {
         _pcMenuDrawSettingRow(list, object);
         if (current && _gPcMenuNative) {
@@ -392,7 +456,7 @@ static void _pcMenuDrawOptionRow(UiList* list, UiObject* object)
         }
         return;
     } else {
-        original = _pcMenuOriginalRow(row - _gPcMenuHostRows);
+        original = _pcMenuOriginalRow(row - _gPcMenuHostRows - (_gPcMenuCategory == OPTION_CONTROLS));
         if (original >= 0) {
             _gPcMenuOriginalRows[original](list, object);
             return;
@@ -414,6 +478,10 @@ static void _pcMenuDrawOptionRow(UiList* list, UiObject* object)
 static void _pcMenuResetCategory(void)
 {
     McSaveData* save = &gMcSaveData[MEMORY_CARD_SAVE_LIVE];
+    if (_gPcMenuCategory == OPTION_PAD) {
+        pc_pad_leave(1);
+        return;
+    }
     pc_options_reset(_gPcMenuCategory);
     if (!_gPcMenuNative || !_gPcMenuPlaying) {
         return;
@@ -451,11 +519,16 @@ void pcOptionsUpdate(Task* task, UiListRowCallback* nativeRows)
     object->result = USER_INTERFACE_RESULT_NONE;
     _gPcMenuActivated = -1;
     uiDrawPanelLabel(&object->panel, (const char*)_pcMenuPageTitle());
+    _gPcPadWaiting = _gPcMenuCategory > OPTION_PAD && pc_pad_waiting(0);
     uiUpdateList(&_gPcMenuSettingList, &object->panel);
 
     back = pc_menu_requested();
     if (back) {
         pc_menu_taken();
+    }
+    if (_gPcPadWaiting) {
+        if (back) pc_pad_waiting(1);
+        return;
     }
     if (task->firstChild != NULL) {
         child = task->firstChild->spawnArg2.pointer;
@@ -501,7 +574,16 @@ void pcOptionsUpdate(Task* task, UiListRowCallback* nativeRows)
         _pcMenuPage(object, _gPcMenuCategory, ASK_NONE, _gPcMenuQuestionRow);
     } else if (menu || back) {
         if (_gPcMenuCategory != OPTION_ROOT) {
+            if (_gPcMenuCategory >= OPTION_PAD) pc_pad_leave(0);
             pc_options_save();
+            if (!menu && _gPcMenuCategory > OPTION_PAD) {
+                _pcMenuPage(object, OPTION_PAD, ASK_NONE, _gPcMenuCategory == OPTION_FACE ? PAD_FACE : PAD_OTHER);
+                return;
+            }
+            if (!menu && _gPcMenuCategory == OPTION_PAD) {
+                _pcMenuPage(object, OPTION_CONTROLS, ASK_NONE, pc_options_count(OPTION_CONTROLS));
+                return;
+            }
             if (!menu) {
                 _pcMenuPage(object, OPTION_ROOT, ASK_NONE, _gPcMenuCategory);
                 return;
@@ -511,6 +593,16 @@ void pcOptionsUpdate(Task* task, UiListRowCallback* nativeRows)
         _gPcMenuOriginalRows = NULL;
         object->resultValue = USER_INTERFACE_PANEL_ACTIVE;
         object->result = menu ? USER_INTERFACE_RESULT_CANCEL : USER_INTERFACE_RESULT_CONFIRM;
+    } else if (_gPcMenuCategory == OPTION_CONTROLS && row == _gPcMenuHostRows) {
+        _pcMenuPage(object, OPTION_PAD, ASK_NONE, 0);
+    } else if (_gPcMenuCategory == OPTION_PAD && (row == PAD_FACE || row == PAD_OTHER)) {
+        pc_pad_leave(0);
+        _pcMenuPage(object, row == PAD_FACE ? OPTION_FACE : OPTION_OTHER, ASK_NONE, 0);
+    } else if (_gPcMenuCategory > OPTION_PAD && row == PAD_ROWS) {
+        pc_options_save();
+        _pcMenuPage(object, OPTION_PAD, ASK_NONE, _gPcMenuCategory == OPTION_FACE ? PAD_FACE : PAD_OTHER);
+    } else if (_gPcMenuCategory >= OPTION_PAD && row < PAD_ROWS) {
+        pc_pad_change(_gPcMenuCategory - OPTION_PAD, row, 0);
     } else if (_gPcMenuCategory != OPTION_ROOT) {
         _pcMenuPage(object, _gPcMenuCategory, ASK_DEFAULTS, 0);
     } else if (row < pc_options_categories()) {
