@@ -7,15 +7,22 @@ const H: u32 = 720;
 pub fn build(art: &Path) {
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("afterglow.png");
     let banner = art.join("afterglow.png");
+    let menu = out.with_file_name("title-menu.png");
     let title = art.join("divergent.png");
     println!("cargo:rerun-if-changed={}", art.display());
-    if !banner.is_file() || !title.is_file() {
+    if !title.is_file() {
+        std::fs::write(menu, []).unwrap();
+        std::fs::write(out, []).unwrap();
+        return;
+    }
+    let (logo, lw, lh) = super::load_rgba(&title).expect("divergent.png");
+    std::fs::write(menu, menu_plate(&logo, lw, lh)).unwrap();
+    if !banner.is_file() {
         // Source-only builds without the private artwork skip this screen.
         std::fs::write(out, []).unwrap();
         return;
     }
     let (bg, bw, bh) = super::load_rgba(&banner).expect("afterglow.png");
-    let (logo, lw, lh) = super::load_rgba(&title).expect("divergent.png");
     let (w, h) = (W as f32, H as f32);
     let art_h = h * 0.78;
     let scale = (w / bw as f32).max(art_h / bh as f32);
@@ -51,6 +58,32 @@ pub fn build(art: &Path) {
         }
     }
     std::fs::write(out, super::encode_png(&out_px, W, H)).unwrap();
+}
+
+/// Keep the logo in the upper two thirds of the 4:3 plate. The game adds
+/// the prompt, copyright and menu options separately in the remaining space.
+fn menu_plate(logo: &[u8], lw: u32, lh: u32) -> Vec<u8> {
+    const WIDTH: u32 = 2400;
+    const HEIGHT: u32 = 1800;
+    let mut plate = vec![0u8; (WIDTH * HEIGHT * 4) as usize];
+    for a in plate.iter_mut().skip(3).step_by(4) {
+        *a = 255;
+    }
+    let scale = (2172.0 / lw as f32).min(1080.0 / lh as f32);
+    let w = (lw as f32 * scale).round() as u32;
+    let h = (lh as f32 * scale).round() as u32;
+    let left = (WIDTH - w) / 2;
+    let top = (1200 - h) / 2;
+    for y in 0..h {
+        for x in 0..w {
+            let px = sample(logo, lw, lh, (x as f32 + 0.5) / scale - 0.5, (y as f32 + 0.5) / scale - 0.5);
+            let i = (((top + y) * WIDTH + left + x) * 4) as usize;
+            for k in 0..3 {
+                plate[i + k] = (px[k] * px[3] / 255.0).round() as u8;
+            }
+        }
+    }
+    super::encode_png(&plate, WIDTH, HEIGHT)
 }
 
 /// Bilinear sample of RGBA `src` (`w` x `h`) at (x, y) in its pixels.

@@ -650,6 +650,9 @@ pub fn read_png(path: &Path, alpha: bool) -> Result<Picture, String> {
     if reader.fill_buf().map_err(|e| e.to_string())?.starts_with(b"RIFF") {
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        if !alpha && let Some(title) = backgrounds::menu_override(path, &bytes) {
+            return Ok(title);
+        }
         let (mut rgba, width, height) = crate::splash::decode(&bytes).ok_or("Invalid WebP background")?;
         if !alpha { for a in rgba.iter_mut().skip(3).step_by(4) { *a = 255; } }
         return Ok(Picture { width, height, rgba });

@@ -16,6 +16,22 @@ use std::sync::{Arc, OnceLock};
 
 use super::{Library, Mod, Picture, enabled, files, indexed_textures, installed, mod_files, read_png, textures};
 
+// Keep existing HD Pack installations usable. Only the known legacy title
+// plate is eligible, so future packs and user replacements take precedence.
+const MENU_PLATE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/title-menu.png"));
+
+pub(super) fn menu_override(path: &Path, webp: &[u8]) -> Option<Picture> {
+    use sha2::{Digest, Sha256};
+    if MENU_PLATE.is_empty() || !path.ends_with("reforged-backgrounds/backgrounds/ad23c2f4f81a0da4.png") {
+        return None;
+    }
+    let expected = "5c355a7e9b1b81f9fe4342e2e7eb86368121490bb0a0fb30155b87dbc11e4733";
+    if format!("{:x}", Sha256::digest(webp)) != expected {
+        return None;
+    }
+    super::decode_png(MENU_PLATE, false).ok()
+}
+
 /// Bytes of loaded backgrounds kept (a few rooms' worth at 8x).
 const BACKGROUNDS_BUDGET: usize = 320 << 20;
 
@@ -447,6 +463,25 @@ mod tests {
         assert_eq!(hints.files.len(), 3);
         assert_eq!(hints.rooms["stage3/1501"], [0xab, 0xcd]);
         assert_eq!(hints.files["stage3/1501/file2"], [0xab]);
+    }
+
+    #[test]
+    fn other_title_art_is_preserved() {
+        let path = Path::new("mods/reforged-backgrounds/backgrounds/ad23c2f4f81a0da4.png");
+        assert!(menu_override(path, b"custom artwork").is_none());
+        assert!(menu_override(Path::new("other.png"), b"").is_none());
+    }
+
+    #[test]
+    fn title_leaves_room_for_menu_when_present() {
+        if MENU_PLATE.is_empty() {
+            return;
+        }
+        let pic = super::super::decode_png(MENU_PLATE, true).unwrap();
+        assert_eq!(pic.width * 3, pic.height * 4);
+        let split = (pic.width * (pic.height * 2 / 3) * 4) as usize;
+        assert!(pic.rgba[..split].chunks_exact(4).any(|p| p[1] > 100));
+        assert!(pic.rgba[split..].chunks_exact(4).all(|p| p == [0, 0, 0, 255]));
     }
 
     #[test]
