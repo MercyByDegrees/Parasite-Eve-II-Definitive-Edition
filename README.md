@@ -29,6 +29,12 @@ The launcher checks for pack and launcher updates separately. **Update pack** re
 - **Map style.** At internal resolutions above 1×, choose **Redrawn** (default) or **Original (Crisp)** under **Enhancements** to keep the PlayStation map artwork.
 - **Controls and launcher.** Native DualSense support and a choice of two launcher themes, **Nocturne** and **Afterimage**. The launcher falls back to text when the cover art is absent.
 
+### RetroAchievements
+
+Enable **RetroAchievements** in Settings, sign in and choose **Save** to track achievements in Casual mode. A jade notification shows the current disc and your earned count when tracking starts. Confirmed unlocks show the achievement name and badge when available.
+
+The launcher stores your login token in Windows Credential Manager. Signing out removes the saved login. You can play without a RetroAchievements account.
+
 ### Discord Rich Presence
 
 Friends can see where Aya is, how long you’ve been playing, and whether you’re on Normal, Replay, Bounty, Scavenger or Nightmare. The card shows the current room where available, plus current and maximum HP and MP.
@@ -83,6 +89,14 @@ Each background pair shows the same part of the same camera view, before and aft
 | :---: | :---: |
 | ![Original texture details of Aya’s eyes, bangs and jacket pocket](docs/comparisons/aya-sheets-before.png) | ![Individual strands of hair, eyelashes and seams on the blue jacket](docs/comparisons/aya-sheets-after.png) |
 | ![Aya’s original model facing the camera in the Dryfield motel](docs/comparisons/aya-game-before.png) | ![Aya in the same motel room with sharper hair, eyes, jacket and belt](docs/comparisons/aya-game-after.png) |
+
+### GPS maps
+
+**Dryfield 1F** · Follow the dirt road north from the junk yard. The new redraw keeps the dusty grid, road edges and cyan door markers of the PlayStation map while making the room names easier to read. [Drag the slider to compare six maps](https://pe2de.com/#maps).
+
+| Before · PlayStation original | After · Definitive Edition redraw |
+| :---: | :---: |
+| ![Original Dryfield map with a dirt road leading north from the junk yard](docs/comparisons/dryfield-map-before.png) | ![Redrawn Dryfield map with textured desert roads and sharper labels along Main Street](docs/comparisons/dryfield-map-after.png) |
 
 ## Roadmap
 

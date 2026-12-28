@@ -43,6 +43,8 @@ README_ART = {
     "docs/comparisons/aya-sheets-before.png": "9e8cf214b2a21c77cbdf46608ef0be9d748bed75150d7714ad0f0a3ad1b06bd2",
     "docs/comparisons/dryfield-cellar-after.png": "3482dd03927a60abab45c99f5e50b308fab6f71ac31ce75e716416f332d089e6",
     "docs/comparisons/dryfield-cellar-before.png": "bddbc5a0c61b4bb6ab847fc4230e0a82626e6bf37fcdd15c3b6e29ea6ef347ea",
+    "docs/comparisons/dryfield-map-after.png": "b60a0a2b5733ad570d374ec229b680c24b91130fc1ee99e0f89ea96e6347fb5f",
+    "docs/comparisons/dryfield-map-before.png": "4c2fac01bff68c1dcde2c5425e837cee5e3588d1f0b1ef39468879855f7c1e5a",
     "docs/comparisons/dryfield-sacred-mesa-after.png": "a9946f87347c23dcdefbe9a699d8011421c4349a485f0be67226547b761cd78e",
     "docs/comparisons/dryfield-sacred-mesa-before.png": "32fac1d4a2ee692d466acd78051be5c36c03816a0e4baee8aa2eebed34cc2b0b",
 }
