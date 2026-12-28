@@ -307,7 +307,7 @@ mod tests {
             let card = presence(false, snapshot);
             // Inspect the same Serde fields the IPC client sends in SET_ACTIVITY.
             let activity = toml::Value::try_from(card.activity(1000)).unwrap();
-            assert_eq!(activity["name"].as_str(), Some("Parasite Eve II: Definitive Edition"));
+            assert_eq!(activity["name"].as_str(), Some("Parasite Eve II: Divergent Evolution"));
             assert_eq!(
                 activity["assets"]["large_image"].as_str(),
                 Some("https://media.retroachievements.org/Images/112210.png")

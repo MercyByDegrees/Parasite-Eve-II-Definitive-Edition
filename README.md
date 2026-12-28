@@ -1,4 +1,4 @@
-<h1 align="center"><img src="docs/after-midnight.png" width="100%" alt="Parasite Eve II: Definitive Edition"></h1>
+<h1 align="center"><img src="docs/divergent-evolution.png" width="100%" alt="Parasite Eve II: Divergent Evolution"></h1>
 
 <p align="center">
   <a href="#enhancements">Enhancements</a> &nbsp; · &nbsp;
@@ -8,7 +8,7 @@
   <a href="#credits">Credits</a>
 </p>
 
-**Parasite Eve II: Definitive Edition** is an unofficial Windows project built on [PE2PC](UPSTREAM.md). Our aim is to keep the game we remember playing on PlayStation, right down to the way a fixed camera hides what’s around the corner. We’re bringing the artwork into sharper focus and cutting the wait between shots.
+**Parasite Eve II: Divergent Evolution** is an unofficial Windows project built on [PE2PC](UPSTREAM.md). Our aim is to keep the game we remember playing on PlayStation, right down to the way a fixed camera hides what’s around the corner. We’re bringing the artwork into sharper focus and cutting the wait between shots.
 
 Aya’s story, the original combat, puzzles and single-player progression guide every decision. We won’t add co-op, character swapping or new special modes.
 
@@ -17,7 +17,7 @@ Aya’s story, the original combat, puzzles and single-player progression guide 
 
 ## Install on Windows
 
-[Download the Windows launcher](https://github.com/MercyByDegrees/Parasite-Eve-II-Definitive-Edition/releases/latest/download/PE2DE-windows-x86.zip) or use the [website mirror](https://pe2de.com/). Extract the ZIP into a writable folder, keep the licenses folder beside PE2DE.exe and open PE2DE.exe. Choose your two original US disc images in Setup. The Definitive Pack is required to play. Select **Download Definitive Pack** or browse for an existing pack ZIP, then select **Finish** after verification. Interrupted downloads can resume.
+[Download the Windows launcher](https://github.com/MercyByDegrees/Parasite-Eve-II-Divergent-Evolution/releases/latest/download/PE2DE-windows-x86.zip) or use the [website mirror](https://pe2de.com/). Extract the ZIP into a writable folder, keep the licenses folder beside PE2DE.exe and open PE2DE.exe. Choose your two original US disc images in Setup. The HD Pack is required to play. Select **Download HD Pack** or browse for an existing pack ZIP, then select **Finish** after verification. Interrupted downloads can resume.
 
 The launcher checks for pack and launcher updates separately. **Update pack** reuses unchanged files from the installed pack when available. It builds a second archive and verifies it before switching versions. Allow enough free space for both archives. **Update launcher** checks the signed download, replaces the executable and license files, and restarts the launcher. Your settings, memory cards and pack stay in place. No account is required.
 
@@ -27,7 +27,7 @@ The launcher checks for pack and launcher updates separately. **Update pack** re
 - **Faster doors.** The next room can load while the door sound plays. Both speed options let the PC skip PlayStation-era CPU, disc and image decoding delays during loading. Timed scenes keep their pacing so the action stays in sync with the music, including the Brahman intro.
 - **HD artwork and menus.** The renderer supports replacement backgrounds, foregrounds, character and creature textures, and movies. We’ve also worked on redrawn maps, key item renders, Parasite Energy icons and HUD elements.
 - **Map style.** At internal resolutions above 1×, choose **Redrawn** (default) or **Original (Crisp)** under **Enhancements** to keep the PlayStation map artwork.
-- **Controls and launcher.** Native DualSense support and a choice of two launcher themes, **Nocturne** and **Afterimage**. The launcher falls back to text when the cover art is absent.
+- **Controls and launcher.** The launcher supports DualSense controllers and opens in the Shelter lab. Jade highlights mark the selected tab and the Save button. Source builds without the cover artwork use a text menu.
 
 ### RetroAchievements
 
@@ -44,7 +44,7 @@ The heart turns yellow at half health and red at a quarter. Hover over the heart
 Rich Presence is on by default. To turn it off, uncheck **Discord Rich Presence** under **Settings → General** in the launcher.
 
 <p align="center">
-  <img src="docs/discord-rich-presence.png" width="520" alt="Discord showing Parasite Eve II: Definitive Edition in Bounty mode at the Dryfield Water Tower at night, with 115/115 HP and 43/66 MP">
+  <img src="docs/discord-rich-presence.png" width="520" alt="Discord showing Parasite Eve II: Divergent Evolution in the Shelter B1 Sterilization Room on Normal, with 155/155 HP and 113/113 MP">
 </p>
 
 ## Before and after
@@ -57,13 +57,13 @@ Each background pair shows the same part of the same camera view, before and aft
 
 **The cellar** · The checkerboard used to disappear when the camera cut to the other side of the table. The reverse shot now keeps the board, chips and ashtray in place. The drawer unit behind it also stays put.
 
-| Before · PE2 Reforged | After · Definitive Edition |
+| Before · PE2 Reforged | After · Divergent Evolution |
 | :---: | :---: |
 | ![Scattered pieces on a bare table beside a wooden crate](docs/comparisons/dryfield-cellar-before.png) | ![Checkerboard and chips on the table, with a cabinet against the back wall](docs/comparisons/dryfield-cellar-after.png) |
 
 **Sacred Mesa** · Only a sliver of the shop sign is visible above the awning. Its lettering now matches the Sacred Mesa sign you see from the pumps.
 
-| Before · PE2 Reforged | After · Definitive Edition |
+| Before · PE2 Reforged | After · Divergent Evolution |
 | :---: | :---: |
 | ![A different shop name and accessories lettering above the awning](docs/comparisons/dryfield-sacred-mesa-before.png) | ![The same low angle with the Sacred Mesa lettering above the awning](docs/comparisons/dryfield-sacred-mesa-after.png) |
 
@@ -71,13 +71,13 @@ Each background pair shows the same part of the same camera view, before and aft
 
 **East elevator hall** · The glass doors used to look into a furnished lounge. Now you can see the fountain and the blood on the floor of the square beyond. The illuminated “SAFE AREA” sign replaces the arrow above the doors.
 
-| Before · PE2 Reforged | After · Definitive Edition |
+| Before · PE2 Reforged | After · Divergent Evolution |
 | :---: | :---: |
 | ![Arrow above glass doors with lounge chairs behind them](docs/comparisons/akropolis-east-hall-before.png) | ![Safe Area sign and glass doors looking onto the fountain and stained tiles](docs/comparisons/akropolis-east-hall-after.png) |
 
 **The café** · In the close-up, the pastry poster advertised “DOOR.” We matched the photo and the “BAGELS” caption to the overhead menu.
 
-| Before · PE2 Reforged | After · Definitive Edition |
+| Before · PE2 Reforged | After · Divergent Evolution |
 | :---: | :---: |
 | ![A plate of pastries captioned DOOR](docs/comparisons/akropolis-cafe-before.png) | ![The café menu photo with the correct BAGELS caption](docs/comparisons/akropolis-cafe-after.png) |
 
@@ -85,7 +85,7 @@ Each background pair shows the same part of the same camera view, before and aft
 
 **Face and outfit** · The top row shows details from Aya’s face and jacket texture sheets. Look for the strands of hair above her eyes and the stitching around the pocket. We captured the bottom row from the same Dryfield motel save with the camera and HD background unchanged.
 
-| Before · Original textures | After · Definitive Edition |
+| Before · Original textures | After · Divergent Evolution |
 | :---: | :---: |
 | ![Original texture details of Aya’s eyes, bangs and jacket pocket](docs/comparisons/aya-sheets-before.png) | ![Individual strands of hair, eyelashes and seams on the blue jacket](docs/comparisons/aya-sheets-after.png) |
 | ![Aya’s original model facing the camera in the Dryfield motel](docs/comparisons/aya-game-before.png) | ![Aya in the same motel room with sharper hair, eyes, jacket and belt](docs/comparisons/aya-game-after.png) |
@@ -94,7 +94,7 @@ Each background pair shows the same part of the same camera view, before and aft
 
 **Dryfield 1F** · Follow the dirt road north from the junk yard. The new redraw keeps the dusty grid, road edges and cyan door markers of the PlayStation map while making the room names easier to read. [Drag the slider to compare six maps](https://pe2de.com/#maps).
 
-| Before · PlayStation original | After · Definitive Edition redraw |
+| Before · PlayStation original | After · Divergent Evolution redraw |
 | :---: | :---: |
 | ![Original Dryfield map with a dirt road leading north from the junk yard](docs/comparisons/dryfield-map-before.png) | ![Redrawn Dryfield map with textured desert roads and sharper labels along Main Street](docs/comparisons/dryfield-map-after.png) |
 
@@ -131,14 +131,14 @@ For an offline install, select **Browse for pack ZIP** during setup and choose t
 
 The default build uses the original player model. For a local art build, set `PE2_MODEL_DIR` to the absolute path of a trusted model directory containing `aya9` and `aya11` before running Cargo. This embeds the model buffers and weapon mask in the executable. Keep that build private.
 
-The optional build icon goes in `local/icon.png`. Local builds can embed the cover art and splash from `local/launcher/`. The launcher also supports external cover art in `launcher/` beside the executable. Git ignores these local inputs.
+The optional build icon goes in `local/icon.png`. Local builds can embed `shelter.png` from `local/launcher/` and use `afterglow.png` and `divergent.png` there for the splash. Builds without the embedded cover can load `launcher/shelter.png` beside the executable. Git ignores these local inputs.
 
 </details>
 
 <details>
 <summary><strong>Check local content</strong></summary>
 
-The [package manifests](edition/packages) and [checksum inventory](edition/overlays.json) track eleven Definitive Edition overlays covering MIST, Akropolis, Dryfield, the Shelter, Neo Ark, the epilogue and regular inventory previews. To verify a local installation, run the following with your own test folder.
+The [package manifests](edition/packages) and [checksum inventory](edition/overlays.json) track eleven Divergent Evolution overlays covering MIST, Akropolis, Dryfield, the Shelter, Neo Ark, the epilogue and regular inventory previews. To verify a local installation, run the following with your own test folder.
 
 ```powershell
 python tools/edition_overlays.py 'D:\Games\PE2DE Test'
@@ -150,7 +150,7 @@ Run `python tools/install_hooks.py` once per clone to enable the game-data check
 
 </details>
 
-The optional [saloon voice experiment](https://github.com/MercyByDegrees/Parasite-Eve-II-Definitive-Edition/tree/experimental/saloon-voices) lives on a separate branch. It contains no audio.
+The optional [saloon voice experiment](https://github.com/MercyByDegrees/Parasite-Eve-II-Divergent-Evolution/tree/experimental/saloon-voices) lives on a separate branch. It contains no audio.
 
 ## Credits
 

@@ -78,16 +78,6 @@ pub(super) struct PackProgress {
 impl Launcher {
     pub(super) fn setup_header(&self, ui: &mut egui::Ui, step: u8) {
         let lang = self.lang();
-        if step != 3
-            && let Some(art) = &self.art
-        {
-            let size = art.logo.size_vec2();
-            let h = 138.0_f32.min(ui.available_width() * size.y / size.x);
-            ui.vertical_centered(|ui| {
-                ui.image((art.logo.id(), egui::vec2(h * size.x / size.y, h)));
-            });
-            ui.add_space(14.0);
-        }
         ui.horizontal(|ui| {
             ui.heading(lang.t("Setup", "Configuração inicial"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -139,7 +129,7 @@ impl Launcher {
     pub(super) fn update_screen(&mut self, ui: &mut egui::Ui) {
         self.install_finished();
         let lang = self.lang();
-        ui.heading("Definitive Pack");
+        ui.heading("HD Pack");
         ui.add_space(12.);
         if let Some(next) = &self.pack_update {
             ui.label(format!("v{}   ·   {:.2} GiB", next.version(), next.size as f64 / 1073741824.));
@@ -299,13 +289,13 @@ impl Launcher {
             if self.hd_installed {
                 ui.label(format!(
                     "{}  ·  v{}",
-                    lang.t("Definitive Pack installed", "Pacote Definitive instalado"),
+                    lang.t("HD Pack installed", "Pacote HD instalado"),
                     self.hd_version
                 ));
             } else {
                 ui.label(lang.t(
-                    "Install the Definitive Pack to play. Download it or choose an existing ZIP.",
-                    "Instale o Pacote Definitive para jogar. Baixe ou selecione um ZIP existente.",
+                    "Install the HD Pack to play. Download it or choose an existing ZIP.",
+                    "Instale o Pacote HD para jogar. Baixe ou selecione um ZIP existente.",
                 ));
             }
             ui.add_space(6.);
@@ -329,7 +319,7 @@ impl Launcher {
                 } else if self.hd_installed {
                     lang.t("Update / Repair", "Atualizar / Reparar")
                 } else {
-                    lang.t("Download Definitive Pack", "Baixar pacote Definitive")
+                    lang.t("Download HD Pack", "Baixar pacote HD")
                 };
                 if self.focus.button(ui, label, ready) {
                     self.start_install(ui.ctx(), Operation::Install);

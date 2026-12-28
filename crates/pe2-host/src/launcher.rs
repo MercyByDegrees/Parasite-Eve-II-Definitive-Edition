@@ -6,7 +6,7 @@
 //! child process (`pe2 --play`) and the launcher comes back when it quits.
 //! English, Portuguese, French, Spanish, German or Italian.
 //!
-//! Nocturne and Afterimage share the game's title art. Switch with the footer or left/right.
+//! The Shelter cover includes the title. Source builds can fall back to text.
 //!
 //! A controller works it too: the d-pad or left stick moves between
 //! buttons and settings (left and right change a choice), A (Cross)
@@ -25,7 +25,7 @@ mod drag;
 mod pack;
 mod ra_ui;
 use pack::PackProgress;
-use cover::{Art, Theme};
+use cover::Art;
 
 use crate::controls::{BUTTONS, RESERVED_KEYS, key_code, key_label, pad_button, pad_label};
 use crate::runtime::memcard;
@@ -40,17 +40,15 @@ const WINDOW: [f32; 2] = [1120.0, 630.0];
 /// picture's shape), after "auto" (960x720 scaled with the desktop's DPI).
 const WINDOW_SIZES: [&str; 6] = ["640x480", "960x720", "1280x960", "1440x1080", "1600x1200", "1920x1440"];
 
-/// The art's accent colour, and darker shades of it.
-const TEAL: egui::Color32 = egui::Color32::from_rgb(38, 200, 186);
-const TEAL_DARK: egui::Color32 = egui::Color32::from_rgb(10, 92, 88);
-const TEAL_DEEP: egui::Color32 = egui::Color32::from_rgb(6, 52, 50);
+/// Match the green of the Shelter menu.
+const JADE: egui::Color32 = egui::Color32::from_rgb(153, 240, 174);
 
 /// The font family of Windows' icon font (Segoe Fluent Icons or Segoe MDL2
 /// Assets), when there is one.
 const ICON_FAMILY: &str = "icons";
 
 fn accent(ui: &egui::Ui) -> egui::Color32 {
-    if ui.visuals().dark_mode { TEAL } else { TEAL_DARK }
+    ui.visuals().selection.stroke.color
 }
 
 /// What a controller asks of the launcher this frame.
@@ -143,7 +141,19 @@ impl Focus {
 
     /// A button: whether it was pressed (clicked, or A while focused).
     fn button(&mut self, ui: &mut egui::Ui, text: &str, enabled: bool) -> bool {
-        let response = ui.add_enabled(enabled, egui::Button::new(text));
+        self.press(ui, egui::Button::new(text), enabled)
+    }
+
+    fn primary(&mut self, ui: &mut egui::Ui, text: &str, enabled: bool) -> bool {
+        let ink = egui::Color32::from_rgb(6, 31, 16);
+        let button = egui::Button::new(egui::RichText::new(text).color(ink).strong())
+            .fill(accent(ui))
+            .min_size(egui::vec2(78.0, 30.0));
+        self.press(ui, button, enabled)
+    }
+
+    fn press(&mut self, ui: &mut egui::Ui, button: egui::Button<'_>, enabled: bool) -> bool {
+        let response = ui.add_enabled(enabled, button);
         let pressed = self.item(ui, &response, false) && enabled && std::mem::take(&mut self.accept);
         response.clicked() || pressed
     }
@@ -257,8 +267,8 @@ fn to_bottom(ui: &mut egui::Ui) {
 /// accent colour, and room between its rows.
 fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
-        .fill(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 6))
-        .stroke(egui::Stroke::new(1.0, TEAL_DEEP))
+        .fill(ui.visuals().faint_bg_color)
+        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
         .corner_radius(8.0)
         .inner_margin(egui::Margin::symmetric(16, 10))
         .show(ui, |ui| {
@@ -735,7 +745,6 @@ struct Launcher {
     native_last: Option<crate::xinput::Pad>,
     gilrs: Option<gilrs::Gilrs>,
     xinput: Option<(crate::xinput::XInput, [Option<crate::xinput::Pad>; 4])>,
-    theme: Theme,
     art: Option<Art>,
     /// Windows' icon font was found.
     icons: bool,
@@ -795,7 +804,7 @@ fn start_screen(disc_one: bool, both_discs: bool, installed: bool) -> Screen {
 }
 
 impl Launcher {
-    fn new(theme: Theme, art: Option<Art>, icons: bool) -> Launcher {
+    fn new(art: Option<Art>, icons: bool) -> Launcher {
         let file = crate::config::file_path();
         let doc = std::fs::read_to_string(&file)
             .ok()
@@ -820,7 +829,6 @@ impl Launcher {
             native_last: None,
             gilrs: None,
             xinput: None,
-            theme,
             art,
             icons,
             cjk: None,
@@ -834,7 +842,11 @@ impl Launcher {
             focus: Focus::default(),
             install_job: None,
             hd_progress: None,
-            update_check: crate::pack_store::check_installed(),
+            update_check: if std::env::var_os("PE2_LAUNCHER_SHOT").is_some() {
+                None
+            } else {
+                crate::pack_store::check_installed()
+            },
             launcher_check: crate::launcher_update::check(),
             launcher_offer: None,
             launcher_job: None,
@@ -1010,23 +1022,13 @@ impl Launcher {
     ) -> egui::Response {
         use egui::{Color32, FontFamily, FontId, Stroke, pos2, vec2};
         let response = ui.allocate_rect(rect, if enabled { egui::Sense::click() } else { egui::Sense::hover() });
-        let light = self.theme.light();
         let lit = enabled && chosen;
         let p = ui.painter();
-        let accent = if light { Color32::from_rgb(91, 243, 218) } else { Color32::from_rgb(250, 247, 217) };
-        let mut text = if light { Color32::from_rgb(22, 45, 52) } else { Color32::from_rgb(226, 229, 218) };
+        let accent = JADE;
+        let mut text = Color32::from_rgb(226, 229, 218);
         if lit {
-            let fill =
-                if light { Color32::from_rgb(4, 77, 76) } else { Color32::from_rgba_unmultiplied(243, 245, 224, 54) };
-            let transition = rect.left() + rect.width() * if light { 0.68 } else { 0.0 };
-            p.rect_filled(egui::Rect::from_min_max(rect.min, pos2(transition, rect.bottom())), 0.0, fill);
-            cover::gradient(
-                p,
-                egui::Rect::from_min_max(pos2(transition, rect.top()), rect.max),
-                fill,
-                Color32::TRANSPARENT,
-                false,
-            );
+            let fill = Color32::from_rgba_unmultiplied(123, 236, 154, 65);
+            cover::gradient(p, rect, fill, Color32::TRANSPARENT, false);
             p.rect_filled(egui::Rect::from_min_size(rect.min, vec2(3.0, rect.height())), 0.0, accent);
             let tip = pos2(rect.right() - 28.0, rect.center().y);
             let stroke = Stroke::new(2.0, text);
@@ -1038,7 +1040,7 @@ impl Launcher {
             text = text.gamma_multiply(0.55);
         }
         if matches!(icon, Icon::PackUpdate | Icon::LauncherUpdate) && enabled && !lit {
-            text = if light { Color32::from_rgb(4, 77, 76) } else { Color32::from_rgb(91, 243, 218) };
+            text = JADE;
         }
         let center = pos2(rect.left() + 36.0, rect.center().y);
         let ink = if lit { accent } else { text };
@@ -1076,21 +1078,14 @@ impl Launcher {
         let ready = self.checks[0].as_ref().is_some_and(|c| c.is_ok());
         let running = self.running.load(Ordering::SeqCst);
         let full = ui.max_rect();
-        let light = self.theme.light();
-        let ink = if light { Color32::from_rgb(19, 48, 48) } else { Color32::from_rgb(217, 225, 217) };
-        let x = full.left() + full.width() * 0.75;
-        let width = (full.width() * 0.44).min(full.height() * 0.79);
-        let top = full.top() + full.height() * 0.4;
-        if let Some(art) = &self.art {
-            let size = art.logo.size_vec2();
-            let h = width * size.y / size.x;
-            let rect = Rect::from_center_size(pos2(x, top - h * 0.5), vec2(width, h));
-            ui.painter().image(art.logo.id(), rect, Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)), Color32::WHITE);
-        } else {
+        let ink = Color32::from_rgb(217, 225, 217);
+        let x = full.left() + full.width() * if self.art.is_some() { 0.186 } else { 0.5 };
+        let top = full.top() + full.height() * 0.50;
+        if self.art.is_none() {
             ui.painter().text(
                 pos2(x, full.top() + full.height() * 0.21),
                 Align2::CENTER_CENTER,
-                "Parasite Eve II:\nDefinitive Edition",
+                "Parasite Eve II:\nDivergent Evolution",
                 FontId::proportional(32.),
                 ink,
             );
@@ -1138,12 +1133,7 @@ impl Launcher {
             self.menu_focus = step(self.menu_focus, true);
         }
         let pressed = (self.nav.contains(&Nav::Accept) || keys.2).then_some(self.menu_focus);
-        let row = full.height()
-            * match buttons.len() {
-                7 => 0.070,
-                6 => 0.081,
-                _ => 0.09,
-            };
+        let row = (full.bottom() - full.height() * 0.102 - top) / buttons.len() as f32;
         let menu_width = (full.width() * 0.30).max(260.).min(385.);
         for (k, (icon, label, enabled)) in buttons.into_iter().enumerate() {
             let rect = Rect::from_min_size(pos2(x - menu_width / 2., top + row * k as f32), vec2(menu_width, row));
@@ -1184,7 +1174,7 @@ impl Launcher {
         } else if running {
             lang.t("The game is running.", "O jogo está rodando.")
         } else if !self.hd_installed {
-            lang.t("Install the Definitive Pack in Setup.", "Instale o Pacote Definitive na configuração.")
+            lang.t("Install the HD Pack in Setup.", "Instale o Pacote HD na configuração.")
         } else if !ready {
             lang.t("Choose the disc images in Setup.", "Escolha as imagens dos discos na Configuração inicial.")
         } else if self.checks[1].as_ref().is_some_and(|c| c.is_ok()) {
@@ -1205,43 +1195,10 @@ impl Launcher {
             FontId::proportional(14.),
             ink,
         );
-        let center = pos2(full.center().x, baseline);
-        let switch = Rect::from_center_size(center, vec2(185., 34.));
-        let response = ui.allocate_rect(switch, egui::Sense::click());
-        let p = ui.painter();
-        p.rect(
-            switch,
-            17.,
-            ink.gamma_multiply(if response.hovered() { 0.2 } else { 0.06 }),
-            egui::Stroke::new(1., ink.gamma_multiply(0.45)),
-            egui::StrokeKind::Inside,
-        );
-        p.text(
-            center,
-            Align2::CENTER_CENTER,
-            format!("‹    {}    ›", self.theme.name()),
-            FontId::proportional(16.),
-            ink,
-        );
-        let change = response.clicked()
-            || self.nav.contains(&Nav::Left)
-            || self.nav.contains(&Nav::Right)
-            || ui.input(|i| i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowRight));
         if let Some(m) = &self.message {
             let banner = Rect::from_min_size(full.min, vec2(full.width(), 36.));
             p.rect_filled(banner, 0., Color32::from_rgb(87, 23, 27));
             p.text(banner.center(), Align2::CENTER_CENTER, m, FontId::proportional(15.), Color32::WHITE);
-        }
-        if change {
-            let next = self.theme.next();
-            if let Some(art) = Art::load(ui.ctx(), next) {
-                self.art = Some(art);
-                self.theme = next;
-                set_style(ui.ctx(), next);
-                self.message = next.save().err().map(|e| format!("Could not save launcher theme: {e}"));
-            } else {
-                self.message = Some(format!("Could not load {}. Check the launcher artwork folder.", next.name()));
-            }
         }
     }
 
@@ -1286,7 +1243,7 @@ impl Launcher {
                 ui.add_space(12.0);
                 match &self.checks[d] {
                     Some(Ok(())) => ui.colored_label(
-                        if ui.visuals().dark_mode { egui::Color32::LIGHT_GREEN } else { TEAL_DARK },
+                        accent(ui),
                         lang.t("Found.", "Encontrado."),
                     ),
                     Some(Err(e)) => ui.colored_label(ui.visuals().error_fg_color, e.as_str()),
@@ -1454,7 +1411,7 @@ impl Launcher {
                     card(ui, lang.t("Memory cards", "Memory cards"), |ui| self.cards(ui));
                 });
             }
-            4 => card(ui, "Definitive Pack", |ui| self.pack_controls(ui)),
+            4 => card(ui, "HD Pack", |ui| self.pack_controls(ui)),
             _ => {
                 let names = [lang.t("Picture", "Imagem"), lang.t("Enhancements", "Melhorias")];
                 self.focus.tabs(ui, &mut self.setup_tab, &names);
@@ -1476,8 +1433,8 @@ impl Launcher {
             ui.label(if self.hd_installed {
                 lang.t("Select Disc 1 to continue.", "Selecione o disco 1 para continuar.")
             } else {
-                lang.t("Both US discs are required to install the Definitive Pack.",
-                       "Os dois discos dos EUA são necessários para instalar o Pacote Definitive.")
+                lang.t("Both US discs are required to install the HD Pack.",
+                       "Os dois discos dos EUA são necessários para instalar o Pacote HD.")
             });
         }
         to_bottom(ui);
@@ -1488,7 +1445,7 @@ impl Launcher {
                 go = Some(Screen::Setup(step - 1));
             }
             if step < 4 {
-                if self.focus.button(ui, lang.t("Next", "Avançar"), step != 1 || discs_ok) {
+                if self.focus.primary(ui, lang.t("Next", "Avançar"), step != 1 || discs_ok) {
                     if step == 2 && let Err(e) = self.edit.prepare_cards(crate::paths::user_dir(), false) {
                         self.message = Some(e);
                     } else {
@@ -1496,7 +1453,7 @@ impl Launcher {
                         go = Some(Screen::Setup(step + 1));
                     }
                 }
-            } else if self.hd_installed && self.focus.button(ui, lang.t("Finish", "Concluir"), discs_ok) {
+            } else if self.hd_installed && self.focus.primary(ui, lang.t("Finish", "Concluir"), discs_ok) {
                 self.save();
                 if self.message.is_none() { go = Some(Screen::Main); }
             }
@@ -1626,8 +1583,8 @@ impl Launcher {
                 ui.add_space(12.0);
                 card(ui, lang.t("Data folder", "Pasta de dados"), |ui| {
                     ui.label(lang.t(
-                        "Settings, memory cards, screenshots and the Definitive Pack.",
-                        "Configurações, memory cards, capturas e o pacote Definitive.",
+                        "Settings, memory cards, screenshots and the HD Pack.",
+                        "Configurações, memory cards, capturas e o pacote HD.",
                     ));
                     ui.horizontal(|ui| {
                         if self.focus.button(ui, lang.t("Open", "Abrir"), true) {
@@ -1656,7 +1613,7 @@ impl Launcher {
         });
         to_bottom(ui);
         ui.horizontal(|ui| {
-            if self.focus.button(ui, lang.t("Save", "Salvar"), !self.ra_account.signing_in()) {
+            if self.focus.primary(ui, lang.t("Save", "Salvar"), !self.ra_account.signing_in()) {
                 self.save();
                 if self.message.is_none() {
                     self.go(Screen::Main);
@@ -1893,7 +1850,7 @@ impl Launcher {
         });
         to_bottom(ui);
         ui.horizontal(|ui| {
-            if self.focus.button(ui, lang.t("Save", "Salvar"), true) {
+            if self.focus.primary(ui, lang.t("Save", "Salvar"), true) {
                 self.capture = None;
                 self.save();
                 if self.message.is_none() {
@@ -2070,13 +2027,13 @@ impl eframe::App for Launcher {
         // moving the focus.
         let nav = if self.capture.is_some() { Vec::new() } else { self.nav.clone() };
         self.focus.frame(&nav);
-        cover::backdrop(ui, self.art.as_ref(), self.theme);
+        let compact = matches!(self.screen, Screen::Setup(_) | Screen::PackUpdate) && full.width() >= 910.;
+        let wide_panel = self.screen != Screen::Main && !compact;
+        cover::backdrop(ui, self.art.as_ref(), wide_panel);
         if self.screen == Screen::Main {
             self.main_screen(ui, window);
         } else {
-            let light = self.theme.light();
-            // Keep the cover portrait clear beside the first-run controls.
-            let compact = matches!(self.screen, Screen::Setup(_) | Screen::PackUpdate) && full.width() >= 910.;
+            // Keep the Shelter title clear beside the first-run controls.
             let mut panel = full.shrink2(egui::vec2(70.0, 28.0));
             if compact {
                 panel.set_left(full.right() - 595.);
@@ -2086,12 +2043,8 @@ impl eframe::App for Launcher {
             }
             ui.scope_builder(egui::UiBuilder::new().max_rect(panel), |ui| {
                 egui::Frame::new()
-                    .fill(if light {
-                        egui::Color32::from_rgba_unmultiplied(248, 250, 249, 224)
-                    } else {
-                        egui::Color32::from_rgba_unmultiplied(6, 13, 17, if compact { 190 } else { 204 })
-                    })
-                    .stroke(egui::Stroke::new(1.0, TEAL_DARK))
+                    .fill(egui::Color32::from_rgba_unmultiplied(6, 16, 12, if compact { 208 } else { 211 }))
+                    .stroke(ui.visuals().window_stroke)
                     .corner_radius(8.0)
                     .inner_margin(22.0)
                     .show(ui, |ui| {
@@ -2265,39 +2218,40 @@ fn load_cjk_font_bytes() -> Option<Vec<u8>> {
     None
 }
 
-/// The dark look, lit in the art's teal, whatever the system's theme (egui
-/// follows it by default, and would draw light widgets on the dark art).
-fn set_style(ctx: &egui::Context, theme: Theme) {
+/// Keep highlights, selection, panel edges and controls in the cover's palette.
+fn set_style(ctx: &egui::Context) {
     use egui::{Color32, FontFamily, FontId, Stroke, TextStyle};
-    ctx.set_theme(if theme.light() { egui::ThemePreference::Light } else { egui::ThemePreference::Dark });
-    let v = if theme.light() {
-        let mut v = egui::Visuals::light();
-        v.selection.bg_fill = egui::Color32::from_rgb(156, 224, 214);
-        v.selection.stroke = Stroke::new(1., TEAL_DARK);
-        v.hyperlink_color = TEAL_DARK;
-        v.widgets.hovered.bg_stroke = Stroke::new(1., TEAL_DARK);
-        v
-    } else {
-        let mut v = egui::Visuals::dark();
-        v.selection.bg_fill = TEAL_DARK;
-        v.selection.stroke = Stroke::new(1.0, TEAL);
-        v.hyperlink_color = TEAL;
-        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(22, 28, 30);
-        v.widgets.inactive.bg_fill = Color32::from_rgb(22, 28, 30);
-        v.widgets.hovered.weak_bg_fill = TEAL_DEEP;
-        v.widgets.hovered.bg_fill = TEAL_DEEP;
-        v.widgets.hovered.bg_stroke = Stroke::new(1.0, TEAL);
-        v.widgets.active.weak_bg_fill = TEAL_DARK;
-        v.widgets.active.bg_fill = TEAL_DARK;
-        v.widgets.active.bg_stroke = Stroke::new(1.0, TEAL);
-        v.widgets.open.weak_bg_fill = TEAL_DEEP;
-        v.extreme_bg_color = Color32::from_rgb(4, 7, 8);
-        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, Color32::from_gray(212));
-        v.widgets.inactive.fg_stroke = Stroke::new(1.0, Color32::from_gray(225));
-        v.window_fill = Color32::from_rgb(10, 14, 16);
-        v.panel_fill = Color32::from_rgb(6, 10, 12);
-        v
-    };
+    ctx.set_theme(egui::ThemePreference::Dark);
+    let mut v = egui::Visuals::dark();
+    let rgb = Color32::from_rgb;
+    let accent = JADE;
+    let ink = rgb(231, 240, 229);
+    let edge = rgb(50, 85, 63);
+    let button = rgb(30, 51, 40);
+    let hover = rgb(37, 78, 52);
+    let active = rgb(33, 95, 59);
+    v.selection.bg_fill = active;
+    v.selection.stroke = Stroke::new(1.0, accent);
+    v.hyperlink_color = accent;
+    v.window_fill = rgb(12, 26, 19);
+    v.window_stroke = Stroke::new(1.0, rgb(79, 140, 95));
+    v.panel_fill = rgb(6, 16, 12);
+    v.faint_bg_color = Color32::from_rgba_unmultiplied(15, 34, 23, 184);
+    v.extreme_bg_color = rgb(5, 16, 10);
+    v.weak_text_color = Some(rgb(174, 197, 180));
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, edge);
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, ink);
+    for (widget, fill, border, text) in [
+        (&mut v.widgets.inactive, button, edge, ink),
+        (&mut v.widgets.hovered, hover, accent, ink),
+        (&mut v.widgets.active, active, accent, accent),
+        (&mut v.widgets.open, hover, accent, ink),
+    ] {
+        widget.weak_bg_fill = fill;
+        widget.bg_fill = fill;
+        widget.bg_stroke = Stroke::new(1.0, border);
+        widget.fg_stroke = Stroke::new(1.5, text);
+    }
     ctx.set_visuals(v);
     ctx.global_style_mut(|style| {
         style.text_styles.insert(TextStyle::Heading, FontId::new(26.0, FontFamily::Proportional));
@@ -2323,9 +2277,8 @@ pub fn run() -> ExitCode {
     let options = eframe::NativeOptions { viewport, renderer: eframe::Renderer::Glow, ..Default::default() };
     let creator = Box::new(|cc: &eframe::CreationContext<'_>| {
         let (icons, _) = add_fonts(&cc.egui_ctx, false);
-        let theme = Theme::load();
-        set_style(&cc.egui_ctx, theme);
-        Ok(Box::new(Launcher::new(theme, Art::load(&cc.egui_ctx, theme), icons)) as Box<dyn eframe::App>)
+        set_style(&cc.egui_ctx);
+        Ok(Box::new(Launcher::new(Art::load(&cc.egui_ctx), icons)) as Box<dyn eframe::App>)
     });
     match eframe::run_native(crate::TITLE, options, creator) {
         Ok(()) => ExitCode::SUCCESS,

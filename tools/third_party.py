@@ -126,7 +126,7 @@ def main() -> int:
     parts = [
         "Third-party notices for PE2DE.exe\n"
         "=================================\n\n"
-        "Parasite Eve II: Definitive Edition is based on PE2PC. The port and\n"
+        "Parasite Eve II: Divergent Evolution is based on PE2PC. The port and\n"
         "decompilation code use CC0 1.0 (LICENSE.txt). Game content and artwork\n"
         "remain the property of their respective owners.\n\n"
         "This file lists the Rust dependencies of the Windows x86 launcher and game,\n"

@@ -101,7 +101,7 @@ fn install(
         result?;
     }
     release.activate(home)?;
-    Ok(format!("Definitive Pack {} installed and verified.", release.version()))
+    Ok(format!("HD Pack {} installed and verified.", release.version()))
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-"""Record or verify the local Definitive Edition overlay files without packaging them."""
+"""Record or verify the local Divergent Evolution overlay files without packaging them."""
 from pathlib import Path
 import argparse
 import hashlib
@@ -18,7 +18,10 @@ def collect(home):
         package = home / "mods" / name
         if not package.is_dir():
             raise SystemExit(f"Missing overlay: {name}")
-        if (package / "mod.toml").read_bytes() != manifest.read_bytes():
+        # Accept existing installations with the original display name. All other bytes must match.
+        current = manifest.read_bytes()
+        previous = current.replace(b'name = "Divergent Evolution - ', b'name = "Definitive Edition - ', 1)
+        if (package / "mod.toml").read_bytes() not in (current, previous):
             raise SystemExit(f"Manifest differs: {name}")
         hints = manifest.with_name("prefetch.tsv")
         if hints.is_file():

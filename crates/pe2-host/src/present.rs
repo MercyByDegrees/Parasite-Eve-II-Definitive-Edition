@@ -353,7 +353,7 @@ impl Presenter {
 
     /// Draws the latched picture, letterboxed; false while there is none.
     pub fn present(&mut self) -> bool {
-        // The Definitive Edition splash before the game starts.
+        // The Divergent Evolution splash before the game starts.
         if let Some(level) = crate::splash::level()
             && let Some((picture, w, h)) = crate::splash::picture()
         {

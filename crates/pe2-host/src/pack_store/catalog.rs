@@ -177,7 +177,7 @@ impl Release {
         if self.newer_than(old) && index(&path, old).is_ok()
             && let Err(e) = std::fs::remove_file(&path)
         {
-            eprintln!("Could not remove previous Definitive Pack {}: {e}", old.version());
+            eprintln!("Could not remove previous HD Pack {}: {e}", old.version());
         }
     }
 }

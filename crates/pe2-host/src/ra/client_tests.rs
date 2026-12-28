@@ -283,7 +283,7 @@ fn snapshot_and_memory_bounds() {
 fn transport_only_accepts_casual_and_never_leaderboards() {
     let (client, _, ua) = Client::init().unwrap();
     assert_casual(&client);
-    assert_eq!(ua, "PE2DE/1.1.5 (Windows) rcheevos/12.5");
+    assert_eq!(ua, format!("PE2DE/{} (Windows) rcheevos/12.5", crate::launcher_update::VERSION));
     let agent = https_agent(ua);
     assert!(agent.config().https_only());
     assert_eq!(agent.config().max_redirects(), 0);

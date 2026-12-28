@@ -31,7 +31,7 @@ mod xinput;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const TITLE: &str = "Parasite Eve II: Definitive Edition";
+const TITLE: &str = "Parasite Eve II: Divergent Evolution";
 
 mod ffi {
     unsafe extern "C" {
@@ -499,7 +499,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     if !extract && !tests && !pack_store::ready_to_play() {
-        let problem = "The Definitive Pack is required. Open PE2DE Setup to install or repair it.";
+        let problem = "The HD Pack is required. Open PE2DE Setup to install or repair it.";
         eprintln!("pe2: {problem}");
         if !unattended {
             show_error(problem);
@@ -560,7 +560,7 @@ fn main() -> ExitCode {
     video::start();
     gamepad::start();
     discord::start();
-    // Show the Definitive Edition splash before the publisher intro.
+    // Show the Divergent Evolution splash before the publisher intro.
     splash::wait();
     if !unattended {
         ra::start(&images);

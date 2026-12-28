@@ -62,7 +62,7 @@ struct Mount {
 // Check the signed release's size and manifest without hashing 10 GB or
 // keeping an archive handle open in the launcher while it installs updates.
 fn index(path: &Path, release: &Release) -> Result<(Archive, String), String> {
-    let (file, _) = open_asset(path)?.ok_or("Definitive Pack missing.")?;
+    let (file, _) = open_asset(path)?.ok_or("HD Pack missing.")?;
     if file.metadata().map_err(invalid)?.len() != release.size {
         return Err(invalid("incorrect download length"));
     }
@@ -125,7 +125,7 @@ fn verify_file(path: &Path, release: &Release, report: impl Fn(u64, u64)) -> Res
     if done != size || format!("{:x}", hash.finalize()) != *expected {
         return Err(invalid("checksum mismatch. Run Update / Repair."));
     }
-    Ok(format!("Definitive Pack {} verified. {} files.", release.version(), mount.entries.len()))
+    Ok(format!("HD Pack {} verified. {} files.", release.version(), mount.entries.len()))
 }
 // Game process only. A successful check retains the exact mounted archive
 // that subsequent asset lookups will read, including for direct --play.
@@ -141,7 +141,7 @@ fn mounted() -> Option<&'static Mount> {
         if !path.is_file() {
             return None;
         }
-        Mount::load(&path, &release).map_err(|err| eprintln!("Definitive Pack: {err}")).ok()
+        Mount::load(&path, &release).map_err(|err| eprintln!("HD Pack: {err}")).ok()
     })
     .as_ref()
 }

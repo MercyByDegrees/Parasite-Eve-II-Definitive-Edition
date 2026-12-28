@@ -1,4 +1,4 @@
-//! The Definitive Edition splash before the publisher intro. Skip it during
+//! The Divergent Evolution splash before the publisher intro. Skip it during
 //! unattended runs and replays so their timing stays unchanged.
 
 use std::sync::OnceLock;

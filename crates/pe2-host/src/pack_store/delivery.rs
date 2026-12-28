@@ -215,7 +215,7 @@ pub fn download(
     let dst = target.path(home);
     if dst.is_file() && verify_file(&dst, &target, |n, size| checking(PackCheck::Existing, n, size)).is_ok() {
         target.activate(home)?;
-        return Ok(format!("Definitive Pack {} is up to date.", target.version()));
+        return Ok(format!("HD Pack {} is up to date.", target.version()));
     }
     tls();
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -227,7 +227,7 @@ pub fn download(
         .into();
     transfer(&target, &agent, origin, &key, home, stop, &report, &checking)?;
     target.activate(home)?;
-    Ok(format!("Definitive Pack {} installed and verified.", target.version()))
+    Ok(format!("HD Pack {} installed and verified.", target.version()))
 }
 
 pub(super) fn transfer(
@@ -288,11 +288,11 @@ pub(super) fn transfer(
     }
     if open_asset(&dst)?.is_some() {
         if verify_file(&dst, release, verify).is_ok() {
-            return Ok("The Definitive Pack is up to date.".into());
+            return Ok("The HD Pack is up to date.".into());
         }
     }
     std::fs::rename(&tmp, &dst).map_err(invalid)?;
-    Ok("Definitive Pack installed and verified.".into())
+    Ok("HD Pack installed and verified.".into())
 }
 
 #[cfg(test)]

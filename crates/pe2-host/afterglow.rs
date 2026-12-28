@@ -7,7 +7,7 @@ const H: u32 = 720;
 pub fn build(art: &Path) {
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("afterglow.png");
     let banner = art.join("afterglow.png");
-    let title = art.join("edition.png");
+    let title = art.join("divergent.png");
     println!("cargo:rerun-if-changed={}", art.display());
     if !banner.is_file() || !title.is_file() {
         // Source-only builds without the private artwork skip this screen.
@@ -15,11 +15,11 @@ pub fn build(art: &Path) {
         return;
     }
     let (bg, bw, bh) = super::load_rgba(&banner).expect("afterglow.png");
-    let (logo, lw, lh) = super::load_rgba(&title).expect("edition.png");
+    let (logo, lw, lh) = super::load_rgba(&title).expect("divergent.png");
     let (w, h) = (W as f32, H as f32);
     let art_h = h * 0.78;
     let scale = (w / bw as f32).max(art_h / bh as f32);
-    let logo_scale = w * 0.62 / lw as f32;
+    let logo_scale = w * 0.69 / lw as f32;
     let (dx, dy) = 46.0_f32.to_radians().sin_cos();
     let span = w * dx + h * dy;
     let mut out_px = Vec::with_capacity((W * H * 4) as usize);
@@ -37,13 +37,13 @@ pub fn build(art: &Path) {
             for channel in &mut c[..3] {
                 *channel *= light;
             }
-            // Screen-blend only the title. The lower part of the sheet contains menu options.
+            // Composite the transparent cell logo over the existing portrait.
             let u = (cx - w * 0.026) / logo_scale;
-            let v = (cy - h * 0.53) / logo_scale;
-            if (0.0..lw as f32).contains(&u) && (0.0..lh as f32 * 0.71).contains(&v) {
+            let v = (cy - h * 0.65) / logo_scale;
+            if (0.0..lw as f32).contains(&u) && (0.0..lh as f32).contains(&v) {
                 let l = sample(&logo, lw, lh, u - 0.5, v - 0.5);
                 for k in 0..3 {
-                    c[k] += (255.0 - c[k]) * (l[k] / 255.0);
+                    c[k] += (l[k] - c[k]) * (l[3] / 255.0);
                 }
             }
             out_px.extend(c[..3].iter().map(|n| n.round() as u8));

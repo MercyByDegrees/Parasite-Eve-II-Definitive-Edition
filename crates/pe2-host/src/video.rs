@@ -359,7 +359,7 @@ impl App {
         answer == IDOK
     }
 
-    /// "Parasite Eve II: Definitive Edition — 30 fps — 1280×960 — Vulkan": frames the game drew
+    /// "Parasite Eve II: Divergent Evolution — 30 fps — 1280×960 — Vulkan": frames the game drew
     /// in the last second, the picture's size and the renderer.
     fn update_title(&mut self, now: Instant) {
         let frames = gpu::FRAMES.load(Ordering::Relaxed);

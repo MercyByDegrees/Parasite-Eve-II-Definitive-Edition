@@ -38,7 +38,7 @@ fn main() {
     let art = root.join("local/launcher");
     afterglow::build(&art);
     println!("cargo::rustc-check-cfg=cfg(pe2_cover)");
-    if ["nocturne.png", "afterimage.png", "edition.png"].iter().all(|name| art.join(name).is_file()) {
+    if art.join("shelter.png").is_file() {
         println!("cargo::rustc-cfg=pe2_cover");
     }
     icon(&root);

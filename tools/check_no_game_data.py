@@ -31,7 +31,8 @@ UPSTREAM_ART = {
 }
 # Only the reviewed README banner and detail crops. Full backgrounds and captures stay local.
 README_ART = {
-    "docs/discord-rich-presence.png": "5375d7f02abfaa454d6846255f6997376eefa5468e12df5a398b69688c97ed24",
+    "docs/divergent-evolution.png": "ff5cdc8ffc78750c344b349f382ba19a82463d1b16c031b51646ceae7ebb5577",
+    "docs/discord-rich-presence.png": "8214111f6801f6081592da6cea9ffe2da912480803c48c64eb915c9bd6cfb71a",
     "docs/after-midnight.png": "7d9fba8237ddd40d25fcc4848bc54e9a8abedd4c6017ca3214aa9d5643396a0b",
     "docs/comparisons/akropolis-cafe-after.png": "1259c0172304534a55384fff1b19e6930379346f16dd37d8515cb49bbba73215",
     "docs/comparisons/akropolis-cafe-before.png": "218a0be7849f2f39a1f317de6d11d54e30fdcd571f26e003542b5316ca35937f",
