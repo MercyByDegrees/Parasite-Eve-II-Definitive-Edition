@@ -1,6 +1,10 @@
 <h1 align="center"><img src="docs/divergent-evolution.png" width="100%" alt="Parasite Eve II: Divergent Evolution"></h1>
 
 <p align="center">
+  <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+</p>
+
+<p align="center">
   <a href="#enhancements">Enhancements</a> &nbsp; · &nbsp;
   <a href="#before-and-after">Before and after</a> &nbsp; · &nbsp;
   <a href="#roadmap">Roadmap</a> &nbsp; · &nbsp;
@@ -22,6 +26,14 @@ Aya’s story, the original combat, puzzles and single-player progression guide 
 **Upgrading from Definitive Edition?** Open the launcher once. It moves your existing HD Pack and paused downloads from `DefinitiveEdition` to `DivergentEvolution` without downloading the pack again. If a file is locked or both folders contain the same filename, the launcher leaves the conflicting files in place. Keep both folders until you have checked your installation.
 
 The launcher checks for pack and launcher updates separately. **Update pack** reuses unchanged files from the installed pack when available. It builds a second archive and verifies it before switching versions. Allow enough free space for both archives. **Update launcher** checks the signed download, replaces the executable and license files, and restarts the launcher. Your settings, memory cards and pack stay in place. No account is required.
+
+## Play through RecompLauncher
+
+In **Easy Setup**, select US Disc 1 (SLUS-01042) and Disc 2 (SLUS-01055). Choose a `.chd` file or the `.cue` sheet with its BIN tracks beside it. Keep both images in place. **Play** starts the game directly. RecompLauncher manages updates, and PE2DE uses the original artwork when the optional HD Pack is absent.
+
+RecompLauncher keeps your cards in `recompdata/memcards`, settings in `recompdata/settings/pe2.toml` and logs in `recompdata/logs`. To bring over a save, close the game and copy your card into that memcards folder. Slot 1 defaults to `pe2_card1.mcd`. Back up any existing card first.
+
+To use an HD Pack you already have, choose **Skip Easy Setup** and press **Play** to open PE2DE. In **Setup**, select both discs, then **Browse for pack ZIP** and choose your existing archive. Keep its signed `.release` file beside it if the pack is newer than the bundled version. After verification, select **Finish** and re-enable Easy Setup for direct launches. The verified pack stays in `recompdata/DivergentEvolution`. PE2DE skips its own launcher and pack downloads under RecompLauncher.
 
 ## Enhancements
 
