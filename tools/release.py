@@ -11,7 +11,7 @@ this machine instead, from the decomp's PSX build. For version X.Y.Z:
 2. builds units, the game library, the PE2DE host and its tests;
 3. checks the build carries no game data: the repository
    (check_no_game_data.py) and the exe (check_exe_game_data.py);
-4. packages PE2DE.exe and its licenses/ folder;
+4. packages PE2DE.exe, recomplauncher.json and the licenses/ folder;
 5. tags the commit vX.Y.Z, pushes the tag and opens a draft release with
    the zip, to review and publish on GitHub.
 
@@ -145,6 +145,7 @@ def package(tag: str) -> tuple[Path, str]:
     out = DIST / f"PE2DE-{tag}-windows-x86.zip"
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.write(EXE, EXE.name)
+        z.write(ROOT / "recomplauncher.json", "recomplauncher.json")
         for path in licenses:
             z.write(path, f"licenses/{path.name}")
     digest = hashlib.sha256(out.read_bytes()).hexdigest()
