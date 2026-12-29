@@ -1,5 +1,11 @@
 <h1 align="center"><img src="docs/divergent-evolution.png" width="100%" alt="Parasite Eve II: Divergent Evolution"></h1>
 
+**Parasite Eve II: Divergent Evolution** is a fan-made native PC port (recompilation) of the original PlayStation release of *Parasite Eve II* (1999), built upon Snaity’s PE2PC and the decompilation work of GabeRealB and its contributors.
+
+Divergent Evolution expands upon this foundation with restored HD environments, enhanced character and creature textures, redrawn maps, modern controller support, and optional quality-of-life improvements while preserving the atmosphere and gameplay of the original.
+
+The game runs natively on Windows without an emulator and requires both original US PlayStation disc images.
+
 <p align="center">
   <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 </p>
