@@ -132,6 +132,9 @@ impl ApplicationHandler<Redraw> for App {
             .with_title(std::env::var("PE2_WINDOW_TITLE").unwrap_or_else(|_| crate::TITLE.into()))
             .with_window_icon(icon.clone())
             .with_taskbar_icon(icon)
+            // Gameplay never accepts file drops. Avoid creating an unused OLE
+            // drop target and COM message sink on this presentation thread.
+            .with_drag_and_drop(false)
             .with_inner_size(window_size())
             // Scripted (unattended) runs must not steal focus from whatever
             // the user is typing in.
@@ -301,17 +304,19 @@ impl ApplicationHandler<Redraw> for App {
     }
 }
 
+const FOUNTAIN_DIAGNOSTICS: bool = option_env!("PE2_FOUNTAIN_TEST").is_some();
+
 // Count completed host presents separately from window wakeups and GPU
 // latches. Compositor scanout can still differ from all three.
 pub(crate) fn delivery_trace() {
-    if !crate::runtime::trace("motion") {
+    if !crate::runtime::trace("motion") && !FOUNTAIN_DIAGNOSTICS {
         return;
     }
-    static STATE: std::sync::Mutex<Option<(Instant, Instant, [u32; 4])>> = std::sync::Mutex::new(None);
+    static STATE: std::sync::Mutex<Option<(Instant, Instant, [u32; 4], [u64; 2])>> = std::sync::Mutex::new(None);
     let now = Instant::now();
     let mut state = STATE.lock().unwrap();
-    let Some((start, last, bins)) = state.as_mut() else {
-        *state = Some((now, now, [0; 4]));
+    let Some((start, last, bins, sums)) = state.as_mut() else {
+        *state = Some((now, now, [0; 4], [0; 2]));
         return;
     };
     let gap = now - *last;
@@ -322,11 +327,16 @@ pub(crate) fn delivery_trace() {
         21_000..25_000 => 2,
         _ => 3,
     };
+    let phase = bins.iter().sum::<u32>() as usize % 2;
+    sums[phase] += gap.as_micros() as u64;
     bins[bin] += 1;
     if now - *start >= Duration::from_secs(5) {
-        eprintln!("[delivery] {:.2}/s, gaps <10/10-21/21-25/25+ ms {:?}",
-            bins.iter().sum::<u32>() as f64 / (now - *start).as_secs_f64(), bins);
-        *state = Some((now, now, [0; 4]));
+        let count = bins.iter().sum::<u32>();
+        eprintln!("[delivery] {:.2}/s, gaps <10/10-21/21-25/25+ ms {:?}, alternating means {:.2}/{:.2} ms",
+            count as f64 / (now - *start).as_secs_f64(), bins,
+            sums[0] as f64 / count.div_ceil(2) as f64 / 1000.0,
+            sums[1] as f64 / (count / 2).max(1) as f64 / 1000.0);
+        *state = Some((now, now, [0; 4], [0; 2]));
     }
 }
 

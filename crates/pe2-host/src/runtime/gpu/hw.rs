@@ -3087,7 +3087,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires a GPU and Wine split mode, run alone"]
+    #[ignore = "requires a GPU and split motion, run alone"]
     fn split_latch_handles_heavy_native_and_spare_blanks() {
         use crate::runtime::{gpu, vsync::FIELD};
         use std::time::Instant;
@@ -3124,13 +3124,23 @@ mod tests {
     #[test]
     #[ignore = "requires a GPU, run alone with default interpolation fraction"]
     fn split_motion_replays_once_and_discards_superseded_frames() {
+        check_split_motion(true);
+    }
+
+    #[test]
+    #[ignore = "requires a GPU, run alone with default interpolation fraction"]
+    fn windows_split_motion_replays_once_and_discards_superseded_frames() {
+        check_split_motion(false);
+    }
+
+    fn check_split_motion(adaptive: bool) {
         use crate::runtime::{gpu, vsync::FIELD};
         use std::time::Instant;
         gpu::start();
         let mut guard = gpu::GPU.lock().unwrap();
         let g = guard.as_mut().unwrap();
         g.set_motion(false);
-        g.adaptive_motion = true;
+        g.adaptive_motion = adaptive;
         g.set_motion(true);
         let s = g.hw.scale as u32;
         let region = (0, 0, 64*s, 16*s);

@@ -275,12 +275,16 @@ pub fn start() {
     };
     let mut hw = Box::new(hw::Hw::new(gfx, scale));
     let mut interp = None;
-    let adaptive_motion = crate::wine_version().is_some()
+    let wine = crate::wine_version().is_some();
+    let adaptive_motion = wine
         && std::env::var("PE2_ADAPTIVE_MOTION").as_deref() != Ok("0");
     if adaptive_motion {
         eprintln!("pe2: video: adaptive motion budget enabled");
     }
-    let split_motion = adaptive_motion && std::env::var("PE2_SPLIT_MOTION").as_deref() != Ok("0");
+    // On Windows, preparing both pictures at once delayed the native
+    // presentation and squeezed the interval before the midpoint. Spread
+    // that work over two blanks without enabling Wine's replay budget.
+    let split_motion = (!wine || adaptive_motion) && std::env::var("PE2_SPLIT_MOTION").as_deref() != Ok("0");
     if split_motion {
         eprintln!("pe2: video: split motion enabled (spare blank)");
     }
