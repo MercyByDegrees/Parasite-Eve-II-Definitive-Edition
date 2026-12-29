@@ -35,7 +35,7 @@ The launcher checks for pack and launcher updates separately. **Update pack** re
 
 If you updated through the standalone launcher and later want to import the game into a library, extract the full Windows ZIP into a separate folder. Keep `recomplauncher.json` beside `PE2DE.exe` for library setup. The standalone updater can omit that file for compatibility with older versions.
 
-## Play through RecompLauncher or Quiver (Pending Approval)
+## Play through RecompLauncher or Quiver!
 
 The same Windows ZIP works standalone and in both libraries. For a local Quiver import, point it at `PE2DE.exe`. Leave **Open the app’s own launcher first** enabled for the Shelter menu. Turn it off for direct play. If Quiver supplies no disc paths, complete PE2DE Setup once with both US discs. Direct play uses that saved pair and returns to Setup if either disc moves. Library launches keep their own data folder and leave executable updates to the library. For a manually added program, update the files yourself.
 
