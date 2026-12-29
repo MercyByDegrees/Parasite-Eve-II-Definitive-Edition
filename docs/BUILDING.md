@@ -76,7 +76,7 @@ python tools/make_snapshot.py  # saves snapshot/, then checks the code built fro
 It refuses any include that still holds a value, as does
 `tools/check_no_game_data.py` for what is committed.
 
-The icon (pe2.exe in Explorer and the taskbar, and the game's and
+The icon (PE2DE.exe in Explorer and the taskbar, and the game's and
 launcher's windows) is `crates/pe2-host/res/icon.png`. To use a picture of
 your own instead, put a square PNG at `local/icon.png` (ignored by git) and
 build again.
@@ -89,26 +89,25 @@ Releases are built the same way, by `tools/release.py`: see
 The host reads your disc images directly (`.cue` or `.chd`):
 
 ```sh
-target/i686-pc-windows-msvc/debug/pe2.exe "Parasite Eve II (USA) (Disc 1).chd" "Parasite Eve II (USA) (Disc 2).chd"
+target/i686-pc-windows-msvc/debug/PE2DE.exe "Parasite Eve II (USA) (Disc 1).chd" "Parasite Eve II (USA) (Disc 2).chd"
 ```
 
-Started without arguments, `pe2` opens a launcher (Setup on first run: disc
-images, memory cards, quality; Play; Settings; Exit, in English, Portuguese,
-French, Spanish, German or Italian) that writes `pe2.toml` (Controls remaps
-the keyboard and controller and picks player 1's controller) and runs the
-game as `pe2 --play`, coming back when it quits. Runs driven by `PE2_INPUT`, `PE2_LIBTEST` or `PE2_SELFTEST` skip it.
+Started without arguments, PE2DE opens the launcher and shows Setup on
+first run. Play starts a child process with `--play`. Runs driven by
+`PE2_INPUT`, `PE2_LIBTEST` or `PE2_SELFTEST` skip the launcher.
 The launcher opens in a window. **Settings > Graphics** controls the game's
 fullscreen and window size. **Internal Resolution** scales the rendered image.
 
-Under Proton or Wine on Linux (the Steam Deck included), the release
-`pe2.exe` runs as it is: controllers are read through XInput there, as
-Wine lacks what gilrs needs, and the launcher's symbols come from the
-built-in DejaVu Sans where Windows' fonts are missing.
+Proton and Wine support is experimental. Use the same Windows
+`PE2DE.exe` and ZIP. The host prefers XInput for controllers under Wine, and
+the launcher falls back to the built-in DejaVu Sans for symbols when Windows'
+icon font is missing. See [Steam Deck and Linux](STEAM_DECK.md) for setup and
+a smoke checklist.
 
-Settings: the launcher writes `pe2.toml` in the data folder (below); to edit
-it by hand, copy `pe2.example.toml` there, which documents every setting.
-With the disc images set in it, `pe2 --play` needs no arguments. Arguments
-and `PE2_*` environment variables override it.
+The launcher writes `settings/pe2.toml` under the data folder. For a manual
+setup, the source tree includes `pe2.example.toml`. Once both discs are set,
+`PE2DE.exe --play` skips the launcher. Arguments and `PE2_*` environment
+variables override the file.
 
 Debug output:
 
@@ -194,27 +193,15 @@ Debug output:
 Keyboard: arrows = d-pad, Z/X/A/S = Cross/Circle/Square/Triangle,
 Enter = Start, Backspace = Select, Q/W/E/R = L1/R1/L2/R2, Alt+Enter toggles
 borderless full screen (`fullscreen = true` in pe2.toml starts in it; the mouse
-cursor is hidden there unless `hide_cursor = false`), Esc (or Start + Select
-held together on a controller; L3 + R3 or none with `[input] menu_button`)
-opens the pause menu (the fork's src/main/pc/menu.c, its
-Options from crates/pe2-host/src/settings.rs; where the game cannot open it,
-as in movies, Esc asks to quit;
-`[general] confirm_exit = false` quits at once), P pauses and resumes, F9
+cursor is hidden there unless `hide_cursor = false`), Esc opens the game menu or asks to quit when the menu is unavailable. P pauses and resumes, F9
 saves a screenshot at the internal resolution in `screenshots/` in the data
 folder, F10 swaps discs by hand; for debugging, F11 writes a timed mark in
 the log and F12 dumps the GPU's current command list.
 
-The data folder holds pe2.toml, the default memory cards (`memcards/`),
-screenshots, input recordings (`recordings/`), mods (`mods/`), what the
-extract saves (`dumps/`), where mods' backgrounds named by place are on
-the discs (`background-places.tsv`, safe to delete) and pe2.log: `%APPDATA%\PE2PC` on Windows,
-`~/Library/Application Support/PE2PC` on macOS, `$XDG_DATA_HOME/pe2pc`
-(`~/.local/share/pe2pc`) elsewhere. For a portable setup, put an empty
-`portable.txt` next to pe2.exe: everything then stays in pe2.exe's folder
-(as it does when a pe2.toml is already there). `PE2_HOME` names another
-folder. Started from RecompLauncher, the data folder is the one it passes as
-`RECOMPLAUNCHER_DATA` (`recompdata` in the game's folder there), unless
-`PE2_HOME` is set.
+A release keeps `settings/pe2.toml`, `memcards/`, `screenshots/` and
+`logs/pe2.log` beside `PE2DE.exe`. Keep `licenses/` in place. For an
+isolated development run, set `PE2_HOME` to a separate folder. Managed
+launches use `RECOMPLAUNCHER_DATA` or the adjacent `recompdata/` folder.
 
 ## Checks
 

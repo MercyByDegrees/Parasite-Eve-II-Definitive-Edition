@@ -418,11 +418,28 @@ const WRONG_DISC: [(&str, &str, &str, &str, &str, &str); 6] = [
 fn show_error(text: &str) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW};
     let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-    let (text, caption) = (wide(text), wide("PE2PC"));
+    let (text, caption) = (wide(text), wide(TITLE));
     // SAFETY: valid NUL-terminated strings, no owner window.
     unsafe {
         MessageBoxW(std::ptr::null_mut(), text.as_ptr(), caption.as_ptr(), MB_OK | MB_ICONERROR | MB_SETFOREGROUND)
     };
+}
+
+/// Proton and Wine provide this export in the already loaded ntdll.
+/// Steam environment variables alone are also present on native Windows.
+fn wine_version() -> Option<&'static str> {
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+    // SAFETY: ntdll lives for the process lifetime. Wine exports this C
+    // function with no arguments and returns a static NUL-terminated string.
+    unsafe {
+        let module = GetModuleHandleA(c"ntdll.dll".as_ptr().cast());
+        if module.is_null() {
+            return None;
+        }
+        let addr = GetProcAddress(module, c"wine_get_version".as_ptr().cast())?;
+        let version: unsafe extern "C" fn() -> *const std::ffi::c_char = std::mem::transmute(addr);
+        std::ffi::CStr::from_ptr(version()).to_str().ok()
+    }
 }
 
 fn main() -> ExitCode {
@@ -503,7 +520,10 @@ fn main() -> ExitCode {
     if images.len() == 1 && images[0].as_os_str() == "--play" {
         images.clear();
     }
-    eprintln!("pe2: PE2PC {} ({})", env!("CARGO_PKG_VERSION"), env!("PE2_COMMIT"));
+    eprintln!("pe2: PE2DE {} ({}) / PE2PC {}", launcher_update::VERSION, env!("PE2_COMMIT"), env!("CARGO_PKG_VERSION"));
+    if let Some(version) = wine_version() {
+        eprintln!("pe2: Wine {version}");
+    }
     eprintln!("[aya] startup model arena {aya_base:#010x}");
     eprintln!("pe2: data folder: {}", paths::user_dir().display());
     if images.is_empty() {

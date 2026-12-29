@@ -1,5 +1,5 @@
 //! Game controllers (Xbox, DualShock 4/5 and others, through gilrs, or
-//! XInput where gilrs cannot start, as under Proton; a DualSense through
+//! XInput on Wine/Proton or where gilrs cannot start; a DualSense through
 //! its own reports when it can be), read on their own thread into the state
 //! the controller emulation picks up.
 //!
@@ -635,18 +635,13 @@ enum Backend {
 
 impl Backend {
     fn open() -> Backend {
-        match Gilrs::new() {
-            Ok(g) => Backend::Gilrs(GilrsPads::new(g)),
-            Err(e) => match XInput::open() {
-                Some(x) => {
-                    eprintln!("pe2: input: gilrs unavailable ({e}); reading controllers through XInput");
-                    Backend::XInput(XInputPads::new(x))
-                }
-                None => {
-                    eprintln!("pe2: input: gilrs and XInput unavailable ({e})");
-                    Backend::None
-                }
-            },
+        match crate::xinput::open_controllers() {
+            (Some(g), _) => Backend::Gilrs(GilrsPads::new(g)),
+            (_, Some(x)) => Backend::XInput(XInputPads::new(x)),
+            _ => {
+                eprintln!("pe2: input: gilrs and XInput unavailable");
+                Backend::None
+            }
         }
     }
 

@@ -1,10 +1,28 @@
-//! Controllers through XInput, where gilrs cannot start: under Wine and
-//! Proton, whose Windows.Gaming.Input lacks what gilrs asks of it. There
-//! every controller is an XInput one (the Steam Deck's too, through Steam
-//! Input). Read by polling, up to four, named by their slot.
+//! Controllers through XInput, polled by slot. Steam Input can expose
+//! the Deck's controls as a virtual Xbox pad.
 
 use gilrs::{Axis, Button};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
+
+/// Use the same backend in Setup and gameplay. On Wine, Windows.Gaming.Input
+/// may initialize with no pads but fail to identify one plugged in later.
+pub(crate) fn open_controllers() -> (Option<gilrs::Gilrs>, Option<XInput>) {
+    if crate::wine_version().is_some() {
+        if let Some(x) = XInput::open() {
+            eprintln!("pe2: input: using XInput on Wine");
+            return (None, Some(x));
+        }
+        eprintln!("pe2: input: XInput unavailable on Wine, trying gilrs");
+        return (gilrs::Gilrs::new().ok(), None);
+    }
+    match gilrs::Gilrs::new() {
+        Ok(g) => (Some(g), None),
+        Err(e) => {
+            eprintln!("pe2: input: gilrs unavailable ({e}), trying XInput");
+            (None, XInput::open())
+        }
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq)]

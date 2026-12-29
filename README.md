@@ -27,6 +27,8 @@ Co-op, character swapping or new special modes is out of the scope for this proj
 
 ## Install on Windows
 
+Testing on Linux or Steam Deck? Use the same Windows ZIP with Steam. See the [experimental Proton guide](docs/STEAM_DECK.md) for setup and limitations.
+
 [Download the Windows launcher](https://github.com/MercyByDegrees/Parasite-Eve-II-Divergent-Evolution/releases/latest/download/PE2DE-windows-x86.zip) or use the [website mirror](https://pe2de.com/). Extract the ZIP into a writable folder, keep the licenses folder beside PE2DE.exe and open PE2DE.exe. Choose your two original US disc images in Setup. On the Graphics step, open **Enhancements** and choose **Original** to finish setup without a download. For enhanced artwork, choose **Divergent Evolution** and continue to the optional HD Pack page. Download the pack or browse for an existing pack ZIP, then select **Finish**. Interrupted downloads can resume.
 
 **Upgrading from Definitive Edition?** Open the launcher once. It moves your existing HD Pack and paused downloads from `DefinitiveEdition` to `DivergentEvolution` without downloading the pack again. If a file is locked or both folders contain the same filename, the launcher leaves the conflicting files in place. Keep both folders until you have checked your installation.
@@ -142,7 +144,7 @@ Each background pair shows the same part of the same camera view, before and aft
 | --- | --- |
 | In progress | **More consistent upscaled scenes.** Check rooms from every angle and correct details that change between shots or between day and night. |
 | Planned | **Further improve FMV quality.** Refine the full-motion video sequences while preserving the original lighting and color. |
-| Planned | **Linux and Steam Deck support.** Bring setup, updates and gameplay to desktop Linux and Steam Deck, with support for the Deck’s built-in controls. |
+| Experimental | **Linux and Steam Deck via Proton.** The Windows package supports disc detection and XInput under Wine. Steam and Deck testing is still needed. |
 | Exploring | **Optional voice acting for cutscenes.** Try voices in selected scenes while keeping the original text-only experience available. |
 
 ## Build on Windows

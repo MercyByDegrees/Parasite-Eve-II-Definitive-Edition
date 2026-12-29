@@ -716,6 +716,40 @@ pub(crate) fn saved_pair() -> Option<[PathBuf; 2]> {
     Some(pair.map(PathBuf::clone))
 }
 
+fn disc_boot_name(path: &Path) -> Result<String, String> {
+    let mut image = crate::disc::open(path).map_err(|e| e.to_string())?;
+    let (name, _) = crate::disc::iso9660::boot_executable(image.as_mut()).map_err(|e| e.to_string())?;
+    Ok(name)
+}
+
+/// Optional portable setup. Never guess by filename or search the user's
+/// library. Ignore BIN tracks, which belong to their CUE sheet.
+fn discover_pair(root: &Path, identify: impl Fn(&Path) -> Option<usize>) -> Option<[String; 2]> {
+    let mut candidates = Vec::new();
+    for entry in std::fs::read_dir(root.join("discs")).ok()? {
+        let entry = entry.ok()?;
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("chd") || e.eq_ignore_ascii_case("cue"))
+            && entry.file_type().ok()?.is_file()
+        {
+            candidates.push(path);
+            if candidates.len() > 2 {
+                return None;
+            }
+        }
+    }
+    if candidates.len() != 2 {
+        return None;
+    }
+    let mut pair = [None, None];
+    for path in candidates {
+        let index = identify(&path)?;
+        *pair.get_mut(index)? = Some(format!("discs/{}", path.file_name()?.to_str()?));
+    }
+    let [first, second] = pair;
+    Some([first?, second?])
+}
+
 /// Whether `path` is the expected disc of Parasite Eve II (USA).
 fn check_disc(path: &str, disc: usize, lang: Lang) -> Result<(), String> {
     if path.trim().is_empty() {
@@ -725,8 +759,7 @@ fn check_disc(path: &str, disc: usize, lang: Lang) -> Result<(), String> {
     // game reads it (config.rs), not from wherever the launcher started.
     let path = Path::new(path.trim());
     let path = if path.is_relative() { crate::paths::user_dir().join(path) } else { path.to_path_buf() };
-    let mut image = crate::disc::open(&path).map_err(|e| e.to_string())?;
-    let (name, _) = crate::disc::iso9660::boot_executable(image.as_mut()).map_err(|e| e.to_string())?;
+    let name = disc_boot_name(&path)?;
     match crate::disc::iso9660::pe2_disc(&name) {
         Some(n) if n == disc => Ok(()),
         Some(other) => Err(format!("{} {}.", lang.t("This is disc", "Este é o disco"), other + 1)),
@@ -944,6 +977,18 @@ impl Launcher {
         } else {
             start_screen(matches!(launcher.checks[0], Some(Ok(()))), launcher.both_discs_ready(), crate::recomplauncher::managed())
         };
+        // Keep Setup open, with the detected pair still unsaved, so the
+        // player can review it and choose graphics before finishing.
+        if matches!(launcher.screen, Screen::Setup(0))
+            && !crate::recomplauncher::managed()
+            && launcher.edit.discs.iter().all(|d| d.trim().is_empty())
+            && let Some(pair) = discover_pair(crate::paths::user_dir(), |path| {
+                crate::disc::iso9660::pe2_disc(&disc_boot_name(path).ok()?)
+            })
+        {
+            launcher.edit.discs = pair;
+            launcher.recheck();
+        }
         launcher
     }
 
@@ -1065,7 +1110,10 @@ impl Launcher {
         self.starting.store(true, Ordering::SeqCst);
         let (running, starting, error, ctx) =
             (self.running.clone(), self.starting.clone(), self.launch_error.clone(), ctx.clone());
-        let managed_game = crate::recomplauncher::managed().then(|| self.game_tx.clone());
+        // A Steam shortcut may track the original process. Keep it alive
+        // without changing standalone storage, arguments or update policy.
+        let tracked_game = (crate::recomplauncher::managed() || crate::wine_version().is_some())
+            .then(|| self.game_tx.clone());
         std::thread::spawn(move || {
             let mut child = match command.spawn() {
                 Ok(c) => c,
@@ -1087,7 +1135,7 @@ impl Launcher {
             }
             starting.store(false, Ordering::SeqCst);
             if child.try_wait().ok().flatten().is_none() {
-                if let Some(tx) = managed_game {
+                if let Some(tx) = tracked_game {
                     // The library tracks the original process for playtime and save backups.
                     // Dispose of the launcher UI and its input devices before waiting.
                     let _ = tx.send(child);
@@ -2415,7 +2463,20 @@ pub fn run(discs: Option<[PathBuf; 2]>, prompt: Option<StartupPrompt>) -> ExitCo
             }
         }
         Err(e) => {
-            eprintln!("pe2: launcher: {e}");
+            let version = crate::wine_version().unwrap_or("native Windows");
+            let message = format!(
+                "PE2DE {} ({}) could not open the launcher.\nRuntime: {version}\n\n{e}\n\n\
+                 Check OpenGL support for 32-bit applications. If setup is complete, try starting PE2DE.exe with --play.",
+                crate::launcher_update::VERSION, env!("PE2_COMMIT")
+            );
+            eprintln!("{message}");
+            let path = crate::paths::user_dir().join("logs");
+            if std::fs::create_dir_all(&path).is_ok() {
+                let _ = std::fs::write(path.join("launcher-error.log"), &message);
+            }
+            if std::env::var_os("PE2_LAUNCHER_SHOT").is_none() {
+                crate::show_error(&message);
+            }
             ExitCode::FAILURE
         }
     }
@@ -2424,6 +2485,26 @@ pub fn run(discs: Option<[PathBuf; 2]>, prompt: Option<StartupPrompt>) -> ExitCo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portable_pair_requires_exactly_one_image_of_each_disc() {
+        let root = std::env::temp_dir().join(format!("pe2de-discovery-{}", std::process::id()));
+        let dir = root.join("discs");
+        assert!(discover_pair(&root, |_| unreachable!()).is_none());
+        std::fs::create_dir_all(&dir).unwrap();
+        let touch = |name| std::fs::write(dir.join(name), []).unwrap();
+        touch("A.CUE");
+        touch("A.bin");
+        assert!(discover_pair(&root, |_| unreachable!()).is_none());
+        touch("Zéro.chD");
+        let pair = discover_pair(&root, |p| Some(usize::from(p.ends_with("A.CUE")))).unwrap();
+        assert_eq!(pair, ["discs/Zéro.chD", "discs/A.CUE"]);
+        assert!(discover_pair(&root, |_| Some(1)).is_none());
+        assert!(discover_pair(&root, |_| None).is_none());
+        touch("another.chd");
+        assert!(discover_pair(&root, |_| unreachable!()).is_none());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn original_setup_finishes_on_graphics_but_allows_explicit_download() {

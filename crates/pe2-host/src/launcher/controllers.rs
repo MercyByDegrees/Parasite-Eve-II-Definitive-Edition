@@ -67,9 +67,8 @@ fn selected<'a>(items: &'a [(String, String)], preferred: &str, recent: Option<&
 
 impl Controllers {
     pub fn new(saved: &str) -> Self {
-        let gilrs = Gilrs::new().ok();
+        let (gilrs, xinput) = xinput::open_controllers();
         let pads = gilrs.as_ref().map(gamepad::connected_pads).unwrap_or_default();
-        let xinput = if gilrs.is_none() { xinput::XInput::open() } else { None };
         Self {
             gilrs,
             pads,

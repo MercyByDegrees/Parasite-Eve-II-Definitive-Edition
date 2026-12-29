@@ -2,7 +2,13 @@
 
 ## PE2DE launcher package
 
-The Windows launcher ZIP contains only `PE2DE.exe` and the `licenses/` directory.
+Use the same Windows x86 ZIP for standalone Windows and experimental Proton
+testing. It contains only `PE2DE.exe`, `recomplauncher.json` and `licenses/`.
+Keep the signed updater archive limited to the executable and licenses for
+older clients. Do not add wrappers, compatibility tools or Linux assets.
+Use the [Proton smoke checklist](STEAM_DECK.md#smoke-checklist) before
+announcing a tested Proton version. Record results separately from Windows QA.
+
 Keep the private HD pack separate. Players supply their own original US
 PlayStation discs.
 

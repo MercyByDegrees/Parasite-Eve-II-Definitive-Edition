@@ -1,107 +1,149 @@
-# Steam Deck and Linux
+# Steam Deck and Linux (experimental)
 
-PE2PC is a Windows program, and it runs on the Steam Deck and other
-Linux machines through Proton, the same way Steam runs Windows games.
-No separate Linux build is needed: use the normal Windows release.
+PE2DE has no native Linux build. The normal Windows ZIP is meant to run
+through Steam's Proton compatibility layer.
 
-It was tested with Proton 10.0 on a Bazzite PC (Steam's Gaming Mode and
-the KDE desktop). The steps are the same on SteamOS.
+> **Steam Proton and Deck hardware still need testing.** The launcher rendered
+> in an isolated x86-64 Linux guest using Wine 11.23 and software OpenGL.
+> This check doesn't measure game performance or verify Steam integration.
 
-> **Not yet tested on a real Steam Deck.** The test PC is a low-power one
-> (a 6 W, two-core AMD Athlon Silver 3050e), and the game runs there at
-> full speed; the Deck's processor is much stronger. If you play it on a
-> Deck, or hit any problem, please
-> [open an issue](https://github.com/Snaity-CORE/pe2-pc-port/issues)
-> with your device, your Proton version and the game's `pe2.log`.
+## 1. Extract the files
 
-## What you need
+You need [PE2DE-windows-x86.zip](https://github.com/MercyByDegrees/Parasite-Eve-II-Divergent-Evolution/releases/latest/download/PE2DE-windows-x86.zip)
+and your own images of both US discs (SLUS-01042 and SLUS-01055), as `.chd`
+files or as `.cue` sheets with their `.bin` tracks beside them.
 
-- The latest release zip,
-  `pe2-pc-port-vX.Y.Z-windows-x86.zip`, from the
-  [releases page](https://github.com/Snaity-CORE/pe2-pc-port/releases/latest).
-- Your own dumps of Parasite Eve II (USA), discs 1 and 2, as `.chd` or
-  `.cue`/`.bin` images, as on Windows.
+In Desktop Mode, extract the whole ZIP into a writable folder in your home
+directory. For automatic detection, create a `discs` folder beside `PE2DE.exe`.
 
-## 1. Put the files in place (Desktop Mode)
+```text
+/home/deck/Games/PE2DE/
+  PE2DE.exe
+  recomplauncher.json
+  licenses/
+  discs/
+    Disc 1.chd
+    Disc 2.chd
+```
 
-Switch to Desktop Mode (Steam button > Power > Switch to Desktop).
+Keep `licenses/` beside the executable. It marks the folder as a PE2DE
+release, so your files stay there. You don't need `portable.txt`.
 
-1. Make a folder for the game, for example `/home/deck/Games/PE2PC`.
-2. Extract the zip there.
-3. Create an empty file named `portable.txt` in that folder (in Dolphin,
-   right-click > Create New > Text File). With it, your settings,
-   memory cards and screenshots stay in this folder. Without it, they
-   go into Proton's own folder for the game, deep inside
-   `~/.local/share/Steam/steamapps/compatdata/`, which is hard to find.
-4. Copy your disc images next to it, for example into
-   `/home/deck/Games/PE2PC/discs/`. A microSD card works too.
+| Path in the PE2DE folder | Contents |
+| --- | --- |
+| `settings/pe2.toml` | Settings, created by Setup |
+| `memcards/` | Default memory cards |
+| `logs/pe2.log`, `logs/pe2.previous.log` | Latest and previous game logs |
+| `DivergentEvolution/` | Optional HD Pack |
 
-## 2. Add it to Steam
+## 2. Add PE2DE to Steam
 
-1. In Desktop Mode, open Steam and choose **Games > Add a Non-Steam
-   Game to My Library**.
-2. Click **Browse**, set the file type to **All Files**, and pick
-   `pe2.exe` in the game's folder.
-3. In your library, open the new entry's **Properties**:
-   - Name it as you like (for example *Parasite Eve II*).
-   - Under **Compatibility**, tick **Force the use of a specific Steam
-     Play compatibility tool** and pick **Proton 10.0** (Proton
-     Experimental should also work).
+1. In Steam's desktop client, choose **Games > Add a Non-Steam Game to My
+   Library**, then browse to `PE2DE.exe`. Show all files if it isn't listed.
+2. Open the new entry's **Properties > Compatibility** and force the current
+   stable version of Proton. If it fails, try Proton Experimental.
+3. Start PE2DE from Steam. Do the first setup in Desktop Mode, where a mouse
+   and keyboard are easier to use.
 
-## 3. First start: Setup
+## 3. Complete Setup
 
-Start the game from Steam. The launcher opens with its Setup screens:
-the language, the disc images, the memory cards and a quality level.
+On the first standalone setup, if both disc paths are blank and `discs/`
+contains exactly two valid US images, one of each disc, PE2DE fills them in.
+Check that both discs say **Found** before continuing. Otherwise, use
+**Browse...** or type the paths.
 
-The disc picker is a Windows file dialog. Your Linux files are on drive
-**Z:**, so your home folder is `Z:\home\deck`. A microSD card is under
-`Z:\run\media\deck` (or `Z:\run\media\mmcblk0p1` on older SteamOS).
+- **Relative paths** start at the PE2DE folder: `discs/Disc 1.chd`. They keep
+  working if you move the whole folder.
+- **Absolute paths** normally use Wine's `Z:` drive:
+  `Z:\home\deck\Games\PE2DE\discs\Disc 1.chd`. If a microSD card isn't visible
+  to Proton, keep the images in your home directory.
 
-The file dialog is easiest with a mouse and keyboard, so do Setup once
-in Desktop Mode. You can also skip the dialog: copy `pe2.example.toml`
-to `pe2.toml` in the game's folder and set the discs in it (use your own
-file names):
+You can also create `settings/pe2.toml` by hand:
 
 ```toml
 [discs]
-disc1 = 'Z:\home\deck\Games\PE2PC\discs\Parasite Eve II (USA) (Disc 1).chd'
-disc2 = 'Z:\home\deck\Games\PE2PC\discs\Parasite Eve II (USA) (Disc 2).chd'
+disc1 = 'discs/Disc 1.chd'
+disc2 = 'discs/Disc 2.chd'
 ```
 
-## 4. Play (Gaming Mode)
+Linux filenames can be case-sensitive. Match the names exactly, including the
+`.bin` names inside a `.cue` sheet.
 
-Back in Gaming Mode, start the game from your library.
+Leave the memory card slots blank to create default cards. For the first test,
+choose **Original** under **Graphics > Enhancements**. This skips the HD Pack
+download. You can add the pack later.
 
-- **Launcher.** Use the d-pad or left stick to move, A to choose and B to
-  go back. The game's fullscreen option is in **Settings > Graphics**.
-- **Controls.** The Deck's buttons work as an Xbox controller: A = Cross,
-  B = Circle, X = Square, Y = Triangle, L1/R1/L2/R2 on the bumpers and
-  triggers, and View/Menu as Select/Start. Keep Steam Input on its
-  default *Gamepad* layout. **Controls** in the launcher remaps the
-  buttons.
-- **Pause menu.** Hold **Start + Select** together (the Steam button
-  belongs to Steam). **Controls > Controller > Pause menu** can change it
-  to L3 + R3.
-- **Quality.** The Deck's screen is 1280×800. An internal resolution of
-  3× (960×720) or 4× is sharp there; lower it in **Settings > Graphics**
-  if the game does not keep a steady speed.
+## Graphics
 
-## Without Steam
+The launcher uses OpenGL even if the game uses Vulkan. On desktop Linux
+check your distribution's 32-bit graphics driver support for both APIs.
+If the launcher fails, look for `logs/launcher-error.log`. After Setup you
+can use `--play` in Steam's launch options to skip the launcher.
 
-On a Linux desktop you can also run it with `umu-run` (Bazzite has it;
-Lutris and Heroic use it too), from the game's folder:
+Suggested starting settings for a Deck
 
-```sh
-WINEPREFIX="$PWD/prefix" PROTONPATH="$HOME/.local/share/Steam/steamapps/common/Proton 10.0" GAMEID=umu-default umu-run ./pe2.exe
-```
+- Set **Internal Resolution** to 3x (960x720) or 4x (1280x960). Lower it if the
+  game slows down.
+- Choose **16:10** to match the 1280x800 Deck screen. Menus and movies stay 4:3.
+- Enable **Start in full screen** if the game opens in a window.
+- Leave **Graphics API** on **Automatic**, which prefers Vulkan. If the game
+  shows a black screen or crashes at startup, try **OpenGL**.
 
-## If something goes wrong
+## Controls
 
-- **No controller in the game.** Check that Steam Input is on for the
-  game. The launcher's **Controls** screen lists the controllers it
-  sees, as "XInput controller 1" and so on.
-- **A black screen or a crash at start.** In **Settings > Graphics**, set
-  the graphics API to OpenGL instead of Automatic.
-- **Anything else.** The game writes `pe2.log` in its data folder (the
-  game's folder, with `portable.txt`). Attach it to an
-  [issue](https://github.com/Snaity-CORE/pe2-pc-port/issues).
+PE2DE prefers XInput under Wine and Proton. Leave Steam Input enabled with a
+standard gamepad layout. Controllers should appear as **XInput controller 1**
+and so on in the launcher's **Controls** screen.
+
+| Deck control | PlayStation button |
+| --- | --- |
+| A / B / X / Y | Cross / Circle / Square / Triangle |
+| L1 / R1 / L2 / R2 | L1 / R1 / L2 / R2 |
+| View / Menu | Select / Start |
+
+In the launcher, move with the d-pad or left stick, select with A and go back
+with B. In the game, open **Option** from the title screen or status menu. There
+is no Start + Select shortcut. Esc on a keyboard also opens Option.
+
+## Updates
+
+Back up `settings/` and `memcards/` first. The launcher can offer signed updates
+that replace its files and restart it. This is untested under Proton, and Steam
+may lose track of the restarted process.
+
+To update by hand, close PE2DE and extract the new Windows ZIP over the same
+folder. The ZIP contains no settings, cards, discs or HD Pack, so yours stay in
+place. Keep the executable's path the same so the Steam entry still works.
+
+HD Pack updates are separate. They need room for the old and new archives.
+
+## Known limits
+
+- There is no Linux package, AppImage or Flatpak.
+- Automatic disc detection only covers the first standalone setup. It doesn't
+  replace saved paths or choose between extra images.
+- Don't rely on native DualSense features, Discord Rich Presence or saved
+  RetroAchievements sign-ins. They depend on Windows interfaces or connections
+  that haven't been checked through Proton.
+- Suspend and resume is untested. Save before suspending.
+
+## Smoke checklist
+
+- [ ] The launcher opens from Steam with readable text and icons.
+- [ ] Setup finds both discs, and the paths survive a restart.
+- [ ] **Play** reaches the title screen with picture and sound.
+- [ ] Buttons, both sticks, triggers and vibration work.
+- [ ] A new game plays its movies and reaches player control.
+- [ ] Several camera cuts and doors work without a stall.
+- [ ] A save loads after fully closing and restarting PE2DE.
+- [ ] Full screen looks right in Desktop Mode and Gaming Mode.
+- [ ] Connecting a controller after startup works in Setup and gameplay.
+- [ ] Steam keeps the game running after Play and returns to the library on quit.
+- [ ] Optional: the HD Pack installs and displays correctly.
+- [ ] Optional: a launcher update restarts and keeps settings and saves.
+- [ ] Optional: the game survives suspend and resume.
+
+[Report results](https://github.com/MercyByDegrees/Parasite-Eve-II-Divergent-Evolution/issues),
+good or bad, with your device, Linux distribution, Proton version, PE2DE
+version and graphics API. If the game started, attach `logs/pe2.log`. Check the
+log for personal paths first, and don't upload disc images or game files.
