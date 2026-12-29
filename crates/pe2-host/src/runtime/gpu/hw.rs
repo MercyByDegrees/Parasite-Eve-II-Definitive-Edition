@@ -3103,7 +3103,10 @@ mod tests {
         use std::time::Instant;
         gpu::start();
         let mut count = 0;
-        for n in 0..=if staging { 121 } else { 120 } {
+        let mut rebuilding = true;
+        let mut late = 0;
+        let last = if staging { 121 } else { 120 };
+        for n in 0..=last {
             {
                 let mut guard = gpu::GPU.lock().unwrap();
                 let g = guard.as_mut().unwrap();
@@ -3156,8 +3159,21 @@ mod tests {
                 assert_eq!(g.vram.get(383 + i32::from(w), 255 + i32::from(h)), strip[0]);
             }
             let midpoint = gpu::latch(spare);
-            if staging && n > 0 {
-                assert!(matches!(midpoint, Some(crate::video::Timing::Picture(p)) if p.midpoint));
+            if staging {
+                assert!(matches!(native, Some(crate::video::Timing::Picture(p)) if !p.midpoint));
+                // A late spare deliberately discards history. Require a real
+                // midpoint at every eligible blank, including after recovery.
+                let elapsed = spare.elapsed();
+                match midpoint {
+                    Some(crate::video::Timing::Picture(p)) if p.midpoint => rebuilding = false,
+                    None if elapsed >= FIELD => {
+                        late += 1;
+                        eprintln!("blank {n} missed field deadline ({elapsed:?})");
+                        rebuilding = true;
+                    }
+                    None if rebuilding => rebuilding = false,
+                    _ => panic!("missing or superseded midpoint at blank {n} ({elapsed:?})"),
+                }
             }
             if let Some(crate::video::Timing::Picture(frame)) = native {
                 assert!(!frame.midpoint);
@@ -3168,6 +3184,10 @@ mod tests {
                 }
             }
             if midpoint.is_some() { count += 1; }
+        }
+        if staging {
+            eprintln!("late blanks including warmup: {late}");
+            assert!(count + 2 * late >= 120);
         }
         eprintln!("split latch returned {count}/120 intermediate pictures");
         assert!(count >= 110);
