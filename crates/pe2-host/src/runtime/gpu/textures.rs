@@ -184,6 +184,9 @@ fn fnv(h: u64, v: u16) -> u64 {
 #[derive(Clone, Copy)]
 struct Piece {
     hash: u64,
+    /// Only for the last strip of room foregrounds. The zero-padded hash
+    /// used by the catalog, and the byte actually transferred in its place.
+    padded_tail: Option<(u64, u8)>,
     sheet: Option<(u32, i32)>,
 }
 
@@ -353,8 +356,19 @@ impl Tracker {
                     let start = (oy + r) * w as usize + ox;
                     pixels[start..start + 64].iter().copied()
                 });
+                let padded_tail = if bx >= 768 && by == 256 - rows_per {
+                    let last = pixels[(oy + PIECE_ROWS - 1) * w as usize + ox + 63];
+                    let tail = (last >> 8) as u8;
+                    (tail != 0).then(|| {
+                        let padded = block.clone().take(64 * PIECE_ROWS - 1).chain([last & 0xff]);
+                        (sheets::piece_hash(padded, 0), tail)
+                    })
+                } else {
+                    None
+                };
                 let hash = sheets::piece_hash(block, 0);
-                self.pieces[((bx / 64) * PIECES + by / rows_per) as usize] = Some(Piece { hash, sheet: None });
+                self.pieces[((bx / 64) * PIECES + by / rows_per) as usize] =
+                    Some(Piece { hash, padded_tail, sheet: None });
             }
         }
     }
@@ -392,6 +406,33 @@ impl Tracker {
             slot.sheet = found;
         }
         found
+    }
+
+    /// Some room sheets (e.g. the Promenade gates) end with a 4095-byte
+    /// strip. _fsBeginStripDecode reuses the previous strip's buffer, so
+    /// LoadImage2 transfers its last byte too. The catalog pads with zero.
+    /// Require the entire column to match, including the exact carried byte.
+    /// Never cache this result: a later upload can replace any earlier strip.
+    fn room_tail(&self, catalog: &sheets::Catalog, c: i32) -> Option<(u32, i32)> {
+        const LAST: usize = 256 / PIECE_ROWS - 1;
+        let column = &self.pieces[(c * PIECES) as usize..][..=LAST];
+        let last = column[LAST]?;
+        let (padded, tail) = last.padded_tail?;
+        if !catalog.pieces(last.hash).is_empty() || self.loaded[..256].iter().any(|bits| bits & (1 << c) == 0) {
+            return None;
+        }
+        let mut matches = catalog.pieces(padded).iter().filter_map(|&(s, k)| {
+            let sheet = &catalog.sheets[s as usize];
+            (usize::from(k) == LAST
+                && sheet.rows.len() == 256
+                && (sheet.rows[LAST * PIECE_ROWS - 1][63] >> 8) as u8 == tail
+                && column[..LAST].iter().enumerate().all(|(i, piece)| {
+                    piece.is_some_and(|p| catalog.piece_is(s, i, p.hash))
+                }))
+            .then_some((s, 0))
+        });
+        let found = matches.next()?;
+        matches.next().is_none().then_some(found)
     }
 
     /// The sheets a textured primitive draws from, if it draws only what was
@@ -433,7 +474,13 @@ impl Tracker {
             }
             let mut at = None;
             for p in y0 / rows_per..=y1 / rows_per {
-                let r = self.resolve(&catalog, c, p)?;
+                let r = self.resolve(&catalog, c, p).or_else(|| {
+                    if p == 256 / rows_per - 1 && (depth, sh.clut_x, sh.clut_y) == (1, 0, 255) {
+                        self.room_tail(&catalog, c)
+                    } else {
+                        None
+                    }
+                })?;
                 if at.is_some_and(|a| a != r) {
                     return None;
                 }
@@ -482,6 +529,52 @@ impl Tracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn room_tail_requires_the_previous_strips_byte_and_all_seven_matching_strips() {
+        // A synthetic room column at (960, 0), with distinct literal-only
+        // LZSS strips. Like the Promenade, the eighth ends one byte early.
+        let mut image = vec![0xc0, 3, 0, 0, 16, 0, 0, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0];
+        for strip in 1..=8u16 {
+            let count = 4096 - usize::from(strip == 8);
+            let mut bit = 0;
+            for code in std::iter::repeat_n(0x100 | strip, count).chain([0]) {
+                for shift in (0..9).rev() {
+                    if bit == 0 {
+                        image.push(0);
+                    }
+                    *image.last_mut().unwrap() |= (((code >> shift) & 1) as u8) << (7 - bit);
+                    bit = (bit + 1) % 8;
+                }
+            }
+        }
+        let mut sources = crate::mods::dialogue::Sources::default();
+        sources.pictures.insert("stage1/1101/file3".into(), vec![image]);
+        let catalog = sheets::Catalog::new(&sources);
+        let mut words = catalog.sheets[0].rows.as_flattened().to_vec();
+        assert_eq!(words[16383], 0x0008);
+        let mut t = Tracker::default();
+        t.upload(960, 0, 64, 256, &words);
+        assert_eq!(t.resolve(&catalog, 15, 7), Some((0, 0)));
+        assert_eq!(t.room_tail(&catalog, 15), None);
+
+        words[16383] = 0x0708;
+        for (i, strip) in words.chunks(64 * PIECE_ROWS).enumerate() {
+            t.upload(960, i as i32 * 32, 64, 32, strip);
+        }
+        assert_eq!(t.resolve(&catalog, 15, 7), None);
+        assert_eq!(t.room_tail(&catalog, 15), Some((0, 0)));
+        // A partial overwrite or a different strip must break the match.
+        t.write(961, 0, 1, 1);
+        assert_eq!(t.room_tail(&catalog, 15), None);
+        t.upload(960, 0, 64, 32, &words[2048..4096]);
+        assert_eq!(t.room_tail(&catalog, 15), None);
+        for bad in [0x0608, 0x0709] {
+            words[16383] = bad;
+            t.upload(960, 0, 64, 256, &words);
+            assert_eq!(t.room_tail(&catalog, 15), None);
+        }
+    }
 
     /// A piece loaded whole is recognized; a palette loaded into part of
     /// its last row leaves it known, that row no longer loaded; a column
