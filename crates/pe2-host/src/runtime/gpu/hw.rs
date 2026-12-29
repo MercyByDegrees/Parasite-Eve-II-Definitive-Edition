@@ -894,7 +894,7 @@ enum Op {
     /// texture (for a VRAM-to-VRAM copy drawn by the next Draw).
     ToScratch { x: u32, y: u32, w: u32, h: u32 },
     /// Copies a mod's picture (by its screen image's hash) to (x, y).
-    Picture { hash: u64, x: u32, y: u32 },
+    Picture { hash: u64, x: u32, y: u32, src_y: u32, height: u32 },
     /// Copies a picture to (x, y) of the scratch texture (for the Draw
     /// after it).
     PictureToScratch { hash: u64, x: u32, y: u32 },
@@ -2276,11 +2276,21 @@ impl Hw {
         hash: u64,
         picture: &crate::mods::Picture,
     ) {
+        self.upload_picture_shifted(vram, (x, y, w, h), hash, picture, 0);
+    }
+
+    /// Keep the texture at its full size for every shake phase. Only the
+    /// copy into the framebuffer moves, leaving the uncovered rows alone.
+    pub(super) fn upload_picture_shifted(
+        &mut self, vram: &Vram, (x, y, w, h): (i32, i32, i32, i32),
+        hash: u64, picture: &crate::mods::Picture, shift: i32,
+    ) {
         let Some((px, py, pw, ph)) = self.screen_rect(x, y, w, h) else { return };
+        let (source, dest, rows) = super::picture_rows(h, shift);
         if self.too_much() {
             self.flush(vram);
         }
-        self.finer(x, y, w, h);
+        self.finer(x, y + dest, w, rows);
         if !self.pictures.contains_key(&hash) {
             let texture = self.picture_texture(pw, ph);
             let start = std::time::Instant::now();
@@ -2305,7 +2315,8 @@ impl Hw {
             }
             self.keep_picture(hash, texture);
         }
-        self.show_picture(hash, px, py);
+        let s = self.scale as u32;
+        self.show_picture(hash, px, py + dest as u32 * s, source as u32 * s, rows as u32 * s);
     }
 
     /// The game read the screen image at `x, y, w, h` back (StoreImage), to
@@ -2341,7 +2352,7 @@ impl Hw {
             self.flush(vram);
         }
         self.finer(x, y, w, h);
-        self.show_picture(kept_key(hash), px, py);
+        self.show_picture(kept_key(hash), px, py, 0, ph);
         true
     }
 
@@ -2433,12 +2444,12 @@ impl Hw {
         crate::mods::backgrounds::preload::resident(self.pictures.keys().copied());
     }
 
-    fn show_picture(&mut self, hash: u64, px: u32, py: u32) {
+    fn show_picture(&mut self, hash: u64, px: u32, py: u32, src_y: u32, height: u32) {
         self.pictures_used += 1;
         if let Some(entry) = self.pictures.get_mut(&hash) {
             entry.1 = self.pictures_used;
         }
-        self.ops.push(Op::Picture { hash, x: px, y: py });
+        self.ops.push(Op::Picture { hash, x: px, y: py, src_y, height });
     }
 
     /// A VRAM-to-VRAM copy (no wrapping at the VRAM's edges).
@@ -2599,9 +2610,10 @@ impl Hw {
                 i += 1;
                 continue;
             }
-            if let Op::Picture { hash, x, y } = ops[i] {
+            if let Op::Picture { hash, x, y, src_y, height } = ops[i] {
                 if let Some((picture, _)) = self.pictures.get(&hash) {
-                    encoder.copy_texture_to_texture(picture.as_image_copy(), origin_at(into, x, y), picture.size());
+                    let size = wgpu::Extent3d { height, ..picture.size() };
+                    encoder.copy_texture_to_texture(origin_at(picture, 0, src_y), origin_at(into, x, y), size);
                 }
                 i += 1;
                 continue;

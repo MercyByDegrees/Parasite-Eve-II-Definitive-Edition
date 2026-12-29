@@ -189,10 +189,14 @@ s32 pc_game_in_field(void)
     if (gDisplayState.pendingMode == DISPLAY_MODE_DESCRIPTOR) {
         return 1;
     }
-    // The game's menu asked for (its task sets gPcGameMenuOpen when it
-    // starts, a frame later); not the map, which stays 4:3.
-    if ((gDisplayState.pendingMode & DISPLAY_MODE_MENU_GROUP_MASK) == DISPLAY_MODE_GAME_MENU_GROUP &&
-        gDisplayState.pendingMode != DISPLAY_MODE_MAP) {
+    // The direct map shortcut fades the live field, then a captured room.
+    // menuMapOpenTask switches to DRAW_CLEAR (no image) for the actual
+    // map. Only then is it safe to drop the field crop.
+    if (gDisplayState.pendingMode == DISPLAY_MODE_MAP) {
+        return (gDisplayState.control.flags.flipMode & DISPLAY_FLIP_MODE_MASK) == DISPLAY_FLIP_FULL ||
+               gDisplayState.control.flags.imageSource == DISPLAY_IMAGE_ROOM_SLOT;
+    }
+    if ((gDisplayState.pendingMode & DISPLAY_MODE_MENU_GROUP_MASK) == DISPLAY_MODE_GAME_MENU_GROUP) {
         return 1;
     }
     return gDisplayState.gameMode == DISPLAY_GAME_ACTIVE && gDisplayState.pendingMode == DISPLAY_MODE_NONE;

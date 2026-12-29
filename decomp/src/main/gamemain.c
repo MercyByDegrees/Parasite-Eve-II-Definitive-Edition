@@ -701,6 +701,20 @@ void displayUploadBackgroundImage(s32 bufferIndex)
     s32  offsetY;
     s8   offsetYByte;
 
+#ifdef PC_PORT
+    // The cropped LoadImage packets below lose the identity of the room.
+    // Offer the intact workspace to the HD renderer before splitting it.
+    if (gDisplayState.vramYOffset != 0 &&
+        (gCdCmdQueue.imageLayout == FILE_SYSTEM_IMAGE_CONTIGUOUS ||
+         gCdCmdQueue.imageLayout == FILE_SYSTEM_IMAGE_STRIPS)) {
+        extern int pc_upload_shaken_room(const void*, int, int, int);
+        if (pc_upload_shaken_room(gFsImageWorkspacePtr, gCdCmdQueue.imageLayout == FILE_SYSTEM_IMAGE_STRIPS,
+                                  bufferIndex * DISPLAY_BUFFER_STRIDE_ROWS, gDisplayState.vramYOffset)) {
+            return;
+        }
+    }
+#endif
+
     // Crop contiguous pixels at the top or bottom without extending the image workspace.
     if (gCdCmdQueue.imageLayout == FILE_SYSTEM_IMAGE_CONTIGUOUS) {
         if (gDisplayState.vramYOffset >= 0) {

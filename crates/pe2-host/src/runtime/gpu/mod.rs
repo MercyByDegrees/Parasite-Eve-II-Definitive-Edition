@@ -1200,6 +1200,65 @@ fn place_movie_backdrop(g: &mut Gpu) -> bool {
     true
 }
 
+/// (source row, destination row, visible rows), as in displayUploadBackgroundImage.
+fn picture_rows(height: i32, dy: i32) -> (i32, i32, i32) {
+    ((-dy).max(0), dy.max(0), height - dy.abs())
+}
+
+fn room_pixels(workspace: &[u16], strips: bool) -> std::borrow::Cow<'_, [u16]> {
+    if !strips {
+        return std::borrow::Cow::Borrowed(workspace);
+    }
+    let mut image = vec![0; 320 * 240];
+    for (x, strip) in workspace.chunks_exact(16 * 240).enumerate() {
+        for (row, src) in image.chunks_exact_mut(320).zip(strip.chunks_exact(16)) {
+            row[x * 16..][..16].copy_from_slice(src);
+        }
+    }
+    std::borrow::Cow::Owned(image)
+}
+
+/// Called only for the game's intact room workspace, never arbitrary LoadImage
+/// packets. Return zero to keep the original transfer path for unmodded art.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pc_upload_shaken_room(workspace: *const u16, strips: i32, base: i32, dy: i32) -> i32 {
+    if workspace.is_null() || !matches!(base, 0 | 272) || !matches!(dy, -8..=-1 | 1..=8)
+        || !crate::mods::wants_screens()
+    {
+        return 0;
+    }
+    let _guard = irq::guard();
+    // SAFETY: FsImgBuffers contains exactly 320*240 pixels for either layout.
+    let pixels = room_pixels(unsafe { std::slice::from_raw_parts(workspace, 320 * 240) }, strips != 0);
+    let hash = crate::mods::screen_hash(320, 240, &pixels);
+    if !crate::mods::has_background(hash) {
+        return 0;
+    }
+    let Some(picture) = crate::mods::background_wait(hash, PICTURE_WAIT) else { return 0 };
+    with_gpu(|g| {
+        if g.display.rgb24 {
+            return 0;
+        }
+        let (src, dst, rows) = picture_rows(240, dy);
+        let y = base + dst;
+        g.screen_columns = None;
+        g.held_columns = false;
+        g.pre(0, y, 320, rows);
+        g.vram.write_rect(0, y, 320, rows, &pixels[src as usize * 320..(src + rows) as usize * 320]);
+        g.post(0, y, 320, rows);
+        crate::mods::prepare_view(hash, "shake");
+        g.backdrop.0 = Some(hash);
+        // Do not interpolate actors between two different camera offsets.
+        g.backdrop_moving = BACKDROP_MOVING_FRAMES;
+        g.hw.upload_picture_shifted(&g.vram, (0, base, 320, 240), hash, &picture, dy);
+        static LAST_SHAKE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        if LAST_SHAKE.swap(hash, std::sync::atomic::Ordering::Relaxed) != hash {
+            eprintln!("[shake] HD room={hash:016x} buffer={base} dy={dy}");
+        }
+        1
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn pcrt_LoadImage(rect: *const Rect, p: *const u16) -> i32 {
     let rc = read_rect(rect);
@@ -2102,6 +2161,62 @@ fn incomplete_screen(cols:Option<(i32,i32,i32,i32)>,x:i32,y:i32)->bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shake_preserves_room_identity_and_crops_the_correct_edge() {
+        let rows: Vec<_> = (0..320 * 240).map(|i| (i ^ (i >> 8)) as u16).collect();
+        let mut strips = Vec::new();
+        for x in (0..320).step_by(16) {
+            for row in rows.chunks_exact(320) {
+                strips.extend_from_slice(&row[x..x + 16]);
+            }
+        }
+        let hash = crate::mods::screen_hash(320, 240, &rows);
+        for (src, striped) in [(&rows, false), (&strips, true)] {
+            let image = super::room_pixels(src, striped);
+            assert_eq!(crate::mods::screen_hash(320, 240, &image), hash);
+            for dy in -8..=8 {
+                let (from, to, count) = super::picture_rows(240, dy);
+                assert_eq!(to - from, dy);
+                assert_eq!(from.max(to) + count, 240);
+                assert_eq!(from.min(to), 0);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires an isolated GPU and graphics adapter"]
+    fn shake_gpu_copies_rows_without_resizing() {
+        super::start();
+        let mut guard = super::GPU.lock().unwrap();
+        let g = guard.as_mut().unwrap();
+        let s = g.hw.scale as u32;
+        let image = crate::mods::Picture {
+            width: 320, height: 240,
+            rgba: (0..240u8).flat_map(|y| [y, 240 - y, 80, 255].repeat(320)).collect(),
+        };
+        for base in [0, 272] {
+            let region = (0, base as u32 * s, 320 * s, 240 * s);
+            let rect = (0, base, 320, 240);
+            let mut reference = Vec::new();
+            for dy in [0i32, -8, 8, -2, 1, 0] {
+                g.hw.upload_picture_shifted(&g.vram, rect, 123, &image, dy);
+                g.hw.flush(&g.vram);
+                let frame = super::read_card_region(&g.hw.target, region).unwrap();
+                let row_bytes = 320 * s as usize * 3;
+                if reference.is_empty() {
+                    assert_eq!(frame.len(), 240 * s as usize * row_bytes);
+                    assert_ne!(frame[0], frame[frame.len() - 3]);
+                    reference = frame;
+                    continue;
+                }
+                let start = dy.max(0) as usize * s as usize * row_bytes;
+                let source = (-dy).max(0) as usize * s as usize * row_bytes;
+                let n = frame.len() - start - source;
+                assert!(frame[start..start + n] == reference[source..source + n], "base={base} dy={dy}");
+            }
+        }
+    }
+
     #[test]
     fn only_hold_partial_visible_room_uploads(){
         for y in [0,272] {
