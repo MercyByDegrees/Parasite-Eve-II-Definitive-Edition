@@ -838,6 +838,28 @@ fn start_screen(disc_one: bool, both_discs: bool, managed: bool) -> Screen {
     }
 }
 
+// Write beside the destination so a failed write can't truncate an existing profile.
+fn replace_text(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::{fs, io::Write};
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut file = fs::File::create_new(&tmp)?;
+    let result = file.write_all(text.as_bytes());
+    drop(file);
+    let result = result.and_then(|_| fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    result
+}
+
+// Original finishes on Graphics. An explicit Download still opens the fifth page.
+fn setup_steps(step: u8, original: bool) -> u8 {
+    if original && step < 4 { 4 } else { 5 }
+}
+
 impl Launcher {
     fn new(
         art: Option<Art>,
@@ -1536,7 +1558,7 @@ impl Launcher {
         if self.install_job.is_some() { return; }
         if self.screen != Screen::Setup(step) { return; }
         let discs_ok = self.required_discs_ready();
-        if step == 1 && (!discs_ok || (!self.hd_installed && !self.both_discs_ready())) {
+        if step == 1 && (!discs_ok || (!self.edit.original_presentation && !self.hd_installed && !self.both_discs_ready())) {
             ui.add_space(8.0);
             ui.label(if crate::recomplauncher::managed() {
                 lang.t("Select both US discs to continue.", "Selecione os dois discos dos EUA para continuar.")
@@ -1554,7 +1576,7 @@ impl Launcher {
             if step > 0 && self.focus.button(ui, lang.t("Back", "Voltar"), true) {
                 go = Some(Screen::Setup(step - 1));
             }
-            if step < 4 {
+            if step + 1 < setup_steps(step, self.edit.original_presentation) {
                 if self.focus.primary(ui, lang.t("Next", "Avançar"), step != 1 || discs_ok) {
                     if step == 2 && let Err(e) = self.edit.prepare_cards(crate::paths::user_dir(), false) {
                         self.message = Some(e);
@@ -2402,6 +2424,14 @@ pub fn run(discs: Option<[PathBuf; 2]>, prompt: Option<StartupPrompt>) -> ExitCo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn original_setup_finishes_on_graphics_but_allows_explicit_download() {
+        assert_eq!(setup_steps(0, true), 4);
+        assert_eq!(setup_steps(3, true), 4);
+        assert_eq!(setup_steps(3, false), 5);
+        assert_eq!(setup_steps(4, true), 5);
+    }
 
     #[test]
     fn original_play_does_not_require_a_pack() {

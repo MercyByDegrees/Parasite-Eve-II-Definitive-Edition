@@ -75,20 +75,44 @@ pub(super) struct PackProgress {
     stop: Arc<std::sync::atomic::AtomicBool>,
 }
 
+// Direct starts borrow disc paths from the host. Never save the whole launcher
+// form here, or those paths and unrelated defaults would leak into Game Settings.
+fn remember_original(path: &std::path::Path) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    let mut doc = text.parse::<toml_edit::DocumentMut>().map_err(Error::other)?;
+    match doc.get("video") {
+        None => doc["video"] = toml_edit::table(),
+        Some(item) if !item.is_table_like() => return Err(Error::other("expected a video settings table")),
+        _ => {}
+    }
+    let mut original = toml_edit::Value::from(true);
+    if let Some(old) = doc.get("video").and_then(|v| v.get("original_presentation")).and_then(|v| v.as_value()) {
+        *original.decor_mut() = old.decor().clone();
+    }
+    doc["video"]["original_presentation"] = toml_edit::Item::Value(original);
+    super::replace_text(path, &doc.to_string())
+}
+
 impl Launcher {
     pub(super) fn setup_header(&self, ui: &mut egui::Ui, step: u8) {
         let lang = self.lang();
+        let steps = super::setup_steps(step, self.edit.original_presentation);
         ui.horizontal(|ui| {
             ui.heading(lang.t("Setup", "Configuração inicial"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let label = format!("{} {} / 5", lang.t("Step", "Passo"), step + 1);
+                let label = format!("{} {} / {steps}", lang.t("Step", "Passo"), step + 1);
                 ui.label(egui::RichText::new(label).color(accent(ui)));
             });
         });
         ui.add_space(5.0);
         let (line, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 3.0), egui::Sense::hover());
-        let width = (line.width() - 16.0) / 5.0;
-        for i in 0..5 {
+        let width = (line.width() - 4. * (steps - 1) as f32) / steps as f32;
+        for i in 0..steps {
             let segment =
                 egui::Rect::from_min_size(line.min + egui::vec2((width + 4.) * i as f32, 0.), egui::vec2(width, 3.));
             let color = if i <= step { accent(ui) } else { ui.visuals().widgets.noninteractive.bg_stroke.color };
@@ -156,8 +180,8 @@ impl Launcher {
             ui.label(egui::RichText::new(format!("v{}  →  v{}", self.hd_version, next.version())).strong());
         } else {
             ui.label(lang.t(
-                "Install HD artwork or start with the original graphics.",
-                "Instale a arte HD ou jogue com os gráficos originais.",
+                "Choosing original graphics skips this prompt on future starts. You can change Presentation Style in Settings.",
+                "Escolher os gráficos originais pula esta pergunta nas próximas vezes. Você pode mudar o estilo de apresentação nas configurações.",
             ));
         }
         ui.add_space(12.);
@@ -189,6 +213,10 @@ impl Launcher {
             lang.t("Play with original graphics", "Jogar com os gráficos originais")
         };
         if self.focus.button(ui, skip, true) {
+            if !updating && let Err(e) = remember_original(&self.file) {
+                // A read-only profile must still be able to play without a download.
+                eprintln!("pe2: could not remember Original presentation: {e}");
+            }
             self.finish_offer(ui.ctx());
             return;
         }
@@ -466,6 +494,29 @@ impl Launcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn direct_original_choice_only_saves_presentation() {
+        use std::fs;
+        let dir = std::env::temp_dir().join(format!("pe2-original-{}", std::process::id()));
+        let path = dir.join("pe2.toml");
+        remember_original(&path).unwrap();
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(toml::from_str::<crate::config::Config>(&saved).unwrap().original_presentation());
+        assert_eq!(saved.trim(), "[video]\noriginal_presentation = true");
+
+        let before = "# user settings\n[video]\noriginal_presentation = false # style\nscale = 3\n[input]\ncontroller = 'auto'\n";
+        fs::write(&path, before).unwrap();
+        remember_original(&path).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), before.replace("false", "true"));
+        for invalid in ["[broken", "video = 3"] {
+            fs::write(&path, invalid).unwrap();
+            assert!(remember_original(&path).is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), invalid);
+        }
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn disk_work_is_separate_from_download_and_final_verification() {

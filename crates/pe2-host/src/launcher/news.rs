@@ -4,7 +4,7 @@ use super::{Lang, Launcher, Nav, accent, cover, egui};
 use crate::launcher_update::{VERSION, version};
 use std::{
     collections::HashMap,
-    fs, io,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -35,20 +35,7 @@ fn lines(text: &str, language: Lang) -> Vec<String> {
 }
 
 fn remember(path: &Path, value: &str) {
-    let write = || -> io::Result<()> {
-        use io::Write;
-        fs::create_dir_all(path.parent().unwrap())?;
-        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-        let mut file = fs::File::create_new(&tmp)?;
-        let result = file.write_all(value.as_bytes());
-        drop(file);
-        let result = result.and_then(|_| fs::rename(&tmp, path));
-        if result.is_err() {
-            let _ = fs::remove_file(tmp);
-        }
-        result
-    };
-    if let Err(e) = write() {
+    if let Err(e) = super::replace_text(path, value) {
         eprintln!("pe2: could not remember update dismissal: {e}");
     }
 }
