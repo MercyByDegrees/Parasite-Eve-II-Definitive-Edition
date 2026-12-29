@@ -20,7 +20,7 @@ The game runs natively on Windows without an emulator and requires both original
 
 **Parasite Eve II: Divergent Evolution** is an unofficial Windows project built on [PE2PC](UPSTREAM.md). Our aim is to keep the game we remember playing on PlayStation, with a modernized focus.
 
-Aya’s story, the original combat, puzzles and single-player progression guide every decision. We won’t add co-op, character swapping or new special modes.
+Co-op, character swapping or new special modes is out of the scope for this project. However, I will consider adding some modes in the future that fit the style of the game (such as a boss rush mode).
 
 > [!NOTE]
 > **You’ll need both US discs to play.** This repository contains the source, build tools and a few comparison images. The game data and HD packs are separate.
