@@ -2036,8 +2036,7 @@ impl Hw {
             Some(Material::NativeDetail) if repl == 0 && can_be_actor => Material::NativeDetail.flag() | (1 << 24),
             Some(Material::NativeDetail) if repl == 0 => Material::NativeDetail.flag(),
             None if repl == 0 && self.scale > 1 && super::aya::enabled()
-                && map_draw(st, sh, (v[0].r, v[0].g, v[0].b), (max_x-min_x, max_y-min_y))
-                && plans::redrawn() => {
+                && map_draw(st, sh, (v[0].r, v[0].g, v[0].b), (max_x-min_x, max_y-min_y)) => {
                 repl = self.plan_page(vram, false).unwrap_or(0);
                 1 << 23
             }
@@ -2155,7 +2154,7 @@ impl Hw {
             label.unwrap_or_else(|| self.replacement(vram, st, sh, uv))
         };
         if repl == 0 && self.scale > 1 && super::aya::enabled()
-            && plans::marker(st, sh, (u, v, w, h)) && plans::redrawn()
+            && plans::marker(st, sh, (u, v, w, h))
         {
             repl = self.plan_page(vram, true).unwrap_or(0);
         }

@@ -228,16 +228,20 @@ impl Launcher {
         if let Some(next) = &self.pack_update {
             ui.label(format!("v{}   ·   {:.2} GiB", next.version(), next.size as f64 / 1073741824.));
         }
+        let from_graphics = self.screen == super::Screen::GraphicsDownload;
+        if from_graphics && self.install_job.is_none() && !self.both_discs_ready() {
+            self.files(ui, false);
+        }
         self.pack_controls(ui);
         if self.install_job.is_none() {
             super::to_bottom(ui);
             if self.focus.button(ui, lang.t("Back", "Voltar"), true) {
-                self.go(super::Screen::Main);
+                self.go(if from_graphics { super::Screen::Settings } else { super::Screen::Main });
             }
         }
     }
 
-    fn start_install(&mut self, ctx: &egui::Context, action: Operation) {
+    pub(super) fn start_install(&mut self, ctx: &egui::Context, action: Operation) {
         if self.install_job.is_some() {
             return;
         }
@@ -386,15 +390,10 @@ impl Launcher {
                     lang.t("HD Pack installed", "Pacote HD instalado"),
                     self.hd_version
                 ));
-            } else if crate::recomplauncher::managed() {
+            } else {
                 ui.label(lang.t(
                     "The HD Pack is optional. You can play with the original artwork.",
                     "O Pacote HD é opcional. Você pode jogar com a arte original.",
-                ));
-            } else {
-                ui.label(lang.t(
-                    "Install the HD Pack to play. Download it or choose an existing ZIP.",
-                    "Instale o Pacote HD para jogar. Baixe ou selecione um ZIP existente.",
                 ));
             }
             ui.add_space(6.);
@@ -403,7 +402,7 @@ impl Launcher {
                 if self.hd_installed && self.focus.button(ui, lang.t("Verify", "Verificar"), true) {
                     self.start_install(ui.ctx(), Operation::Verify);
                 }
-                if (self.screen == super::Screen::Setup(4) || crate::recomplauncher::managed())
+                if (matches!(self.screen, super::Screen::Setup(4) | super::Screen::GraphicsDownload) || crate::recomplauncher::managed())
                     && self.focus.button(ui, lang.t("Browse for pack ZIP...", "Procurar pacote ZIP..."), ready)
                 {
                     self.start_install(ui.ctx(), Operation::Import);

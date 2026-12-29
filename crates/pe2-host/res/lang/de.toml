@@ -141,8 +141,12 @@ original = 'Integer scaling'
 text = 'Ganzzahlige Skalierung'
 
 [[string]]
-original = 'Widescreen'
-text = "Breitbild"
+original = 'Aspect ratio'
+text = "Bildformat"
+
+[[string]]
+original = 'Wider shows less height.'
+text = "Breiter zeigt weniger Höhe."
 
 [[string]]
 original = 'Full screen'

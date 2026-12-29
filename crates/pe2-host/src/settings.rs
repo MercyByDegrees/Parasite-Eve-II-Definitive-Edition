@@ -30,7 +30,7 @@ pub enum Id {
     BackgroundFilter,
     Crt,
     IntegerScaling,
-    Widescreen,
+    AspectRatio,
     Fullscreen,
     HdFonts,
     Volume,
@@ -69,6 +69,28 @@ struct Def {
 }
 
 const ON_OFF: &[(&str, Value)] = &[("Off", Value::Bool(false)), ("On", Value::Bool(true))];
+
+/// Keep launcher and in-game choices in order of increasing vertical crop.
+pub const ASPECT_RATIOS: [&str; 5] = ["4:3", "3:2", "16:10", "5:3", "16:9"];
+const ASPECT_DEFAULT: usize = ASPECT_RATIOS.len() - 1;
+const fn ratio_choice(idx: usize) -> (&'static str, Value) {
+    let s = ASPECT_RATIOS[idx];
+    (s, Value::Str(s))
+}
+
+/// A stored ratio takes precedence over the pre-selector widescreen switch.
+pub fn aspect_ratio(ratio: Option<&str>, widescreen: Option<bool>) -> &'static str {
+    let ratio = ratio.map(str::trim);
+    let fallback = if widescreen == Some(false) { 0 } else { ASPECT_DEFAULT };
+    ASPECT_RATIOS.into_iter().find(|&name| Some(name) == ratio).unwrap_or(ASPECT_RATIOS[fallback])
+}
+
+/// Keep the legacy flag consistent when the launcher or Video menu saves.
+pub fn save_aspect_ratio(doc: &mut toml_edit::DocumentMut, ratio: &str) {
+    doc["video"]["aspect_ratio"] = toml_edit::value(ratio);
+    doc["video"]["widescreen"] = toml_edit::value(ratio != "4:3");
+}
+
 const MULTIPLIERS: &[(&str, Value)] = &[
     ("x1", Value::Int(1)),
     ("x2", Value::Int(2)),
@@ -76,6 +98,19 @@ const MULTIPLIERS: &[(&str, Value)] = &[
     ("x5", Value::Int(5)),
     ("x10", Value::Int(10)),
 ];
+
+/// Keep launcher selectors in sync with both reward rows in the game's Cheats menu.
+pub(crate) fn cheat_multipliers() -> impl Iterator<Item = (i64, &'static str)> {
+    MULTIPLIERS.iter().map(|&(label, value)| {
+        let Value::Int(n) = value else { unreachable!("multipliers are numbers") };
+        (n, label)
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn cheat_keys() -> impl Iterator<Item = (&'static str, &'static str)> {
+    DEFS.iter().filter(|d| CATEGORIES[d.category] == "Cheats").map(|d| (d.section, d.key))
+}
 
 const CATEGORIES: [&str; 5] = ["Video", "Audio", "Controls", "Gameplay", "Cheats"];
 
@@ -150,13 +185,13 @@ const DEFS: &[Def] = &[
         live: true,
     },
     Def {
-        id: Id::Widescreen,
+        id: Id::AspectRatio,
         category: 0,
-        label: "Widescreen",
+        label: "Aspect ratio",
         section: "video",
-        key: "widescreen",
-        choices: ON_OFF,
-        default: 1,
+        key: "aspect_ratio",
+        choices: &[ratio_choice(0), ratio_choice(1), ratio_choice(2), ratio_choice(3), ratio_choice(4)],
+        default: ASPECT_DEFAULT,
         live: true,
     },
     Def {
@@ -417,7 +452,7 @@ fn from_config(def: &Def) -> usize {
         Id::BackgroundFilter => c.video.background_filter.as_deref().map(|s| Value::Str(leak(s))),
         Id::Crt => c.video.crt.map(Value::Bool),
         Id::IntegerScaling => c.video.integer_scaling.map(Value::Bool),
-        Id::Widescreen => c.video.widescreen.map(Value::Bool),
+        Id::AspectRatio => Some(Value::Str(aspect_ratio(c.video.aspect_ratio.as_deref(), c.video.widescreen))),
         Id::Fullscreen => c.video.fullscreen.map(Value::Bool),
         Id::HdFonts => c.video.hd_fonts.map(Value::Bool),
         Id::Volume => c.audio.volume.map(|v| Value::Int(v.into())),
@@ -610,6 +645,7 @@ pub extern "C" fn pc_options_change(category: i32, row: i32, delta: i32) {
 
 fn hint(id: Id) -> &'static str {
     match id {
+        Id::AspectRatio => "Wider shows less height.",
         Id::SaveAnywhere => "Show Save when safe.",
         Id::BiggerInventory => "Carry up to 30 items.",
         Id::FullToBox => "Needs Unified item boxes.",
@@ -666,6 +702,10 @@ fn save() -> Result<(), String> {
             doc[d.section] = toml_edit::table();
         }
         let v = d.choices[now].1;
+        if let (Id::AspectRatio, Value::Str(ratio)) = (d.id, v) {
+            save_aspect_ratio(&mut doc, ratio);
+            continue;
+        }
         doc[d.section][d.key] = match v {
             Value::Bool(b) => toml_edit::value(b),
             Value::Int(n) => toml_edit::value(n),
@@ -682,6 +722,30 @@ fn save() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn framing_migrates_legacy_settings_and_recognizes_all_choices() {
+        let (_, d) = def(Id::AspectRatio);
+        assert_eq!((d.section, d.key), ("video", "aspect_ratio"));
+        assert_eq!(CATEGORIES[d.category], "Video");
+        assert!(d.live);
+        assert_eq!(d.choices[d.default].0, "16:9");
+        assert_eq!(aspect_ratio(None, None), "16:9");
+        assert_eq!(aspect_ratio(None, Some(true)), "16:9");
+        assert_eq!(aspect_ratio(None, Some(false)), "4:3");
+        assert_eq!(aspect_ratio(Some("invalid"), Some(false)), "4:3");
+        assert_eq!(d.choices.len(), ASPECT_RATIOS.len());
+        for (&name, &(label, value)) in ASPECT_RATIOS.iter().zip(d.choices) {
+            assert_eq!(name, label);
+            assert!(matches!(value, Value::Str(s) if s == name));
+            assert_eq!(aspect_ratio(Some(name), Some(false)), name);
+            let mut doc = "[video]\nwidescreen = false\n".parse::<toml_edit::DocumentMut>().unwrap();
+            save_aspect_ratio(&mut doc, name);
+            let config = toml::from_str::<crate::config::Config>(&doc.to_string()).unwrap();
+            assert_eq!(config.video.widescreen, Some(name != "4:3"));
+            assert_eq!(aspect_ratio(config.video.aspect_ratio.as_deref(), config.video.widescreen), name);
+        }
+    }
 
     #[test]
     fn save_anywhere_is_opt_in_and_shares_the_launcher_key() {

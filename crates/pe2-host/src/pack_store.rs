@@ -186,15 +186,20 @@ fn verify_file(path: &Path, release: &Release, report: impl Fn(u64, u64)) -> Res
     }
     Ok(format!("HD Pack {} verified. {} files.", release.version(), mount.entries.len()))
 }
-// Game process only. A successful check retains the exact mounted archive
-// that subsequent asset lookups will read, including for direct --play.
-pub fn ready_to_play() -> bool {
+// Independent of installed(): the launcher can still verify, update or resume
+// a pack while the game uses only the discs.
+pub fn artwork_active() -> bool {
     mounted().is_some()
 }
 
 fn mounted() -> Option<&'static Mount> {
     static PACK: OnceLock<Option<Mount>> = OnceLock::new();
     PACK.get_or_init(|| {
+        // Gate the entire virtual namespace. Cast, map and effect textures
+        // can be requested directly, outside the module discovery path.
+        if crate::config::get().original_presentation() || std::env::var("PE2_MODS").is_ok_and(|v| v.trim() == "0") {
+            return None;
+        }
         let release = current();
         let path = release.installed_path(crate::paths::user_dir());
         if !path.is_file() {

@@ -60,17 +60,12 @@ scale = 4
 # borders around), rather than filling the window. Clearest at internal
 # resolutions small enough to fit at 2x or more.
 # integer_scaling = false
-# Widescreen 16:9: in the field the scene is enlarged to fill
-# 16:9, cut a little above and below (never stretched); the right stick or
-# Page Up / Page Down looks up and down. The interface (HUD, captions,
-# dialogs, the game's menu) stays in a 4:3 frame in the middle. The title,
-# menus, loading screens and movies stay 4:3. Backgrounds with words in
-# them (signs, a pre-rendered movie playing behind the scene) are cut like
-# the rest of the scene.
-# widescreen = true
-# GPS map style above 1x. Use false for Redrawn (default) or true for
-# Original (Crisp), with the original pixels and markers at the chosen scale.
-# original_maps = false
+# Field framing from the full picture to the widest crop. Choose "4:3",
+# "3:2", "16:10", "5:3" or "16:9". Pan with the right stick or Page Up/Down.
+# Menus and movies stay 4:3. Older widescreen flags are read if unset.
+# aspect_ratio = "16:9"
+# Use original backgrounds, models and maps even with the HD Pack installed.
+# original_presentation = false
 # The graphics API: "auto" (Vulkan, else OpenGL), "vulkan" or "opengl".
 # If Vulkan crashed while starting (a driver or an overlay hooking into
 # it), "auto" uses OpenGL from then on (vulkan-crashed.txt in the data
@@ -167,7 +162,7 @@ scale = 4
 # The player's MP never goes down: Parasite Energy costs none, and enemies
 # that drain MP take none.
 # infinite_mp = false
-# What a won battle's EXP and BP are multiplied by (1 to 100). The game
+# What a won battle's EXP and BP are multiplied by (1, 2, 3, 5 or 10). The game
 # still caps both totals at 999999.
 # exp_multiplier = 1
 # bp_multiplier = 1

@@ -141,8 +141,12 @@ original = 'Integer scaling'
 text = 'Scala intera'
 
 [[string]]
-original = 'Widescreen'
-text = "Schermo largo"
+original = 'Aspect ratio'
+text = "Formato"
+
+[[string]]
+original = 'Wider shows less height.'
+text = "Più largo, meno altezza."
 
 [[string]]
 original = 'Full screen'

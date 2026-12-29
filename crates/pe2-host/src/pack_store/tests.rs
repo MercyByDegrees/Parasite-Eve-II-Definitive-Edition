@@ -1,6 +1,32 @@
 use super::*;
 
 #[test]
+fn presentation_migrates_only_the_old_whole_pack_switch() {
+    let original = |text: &str| toml::from_str::<crate::config::Config>(text).unwrap().original_presentation();
+    assert!(!original(""));
+    assert!(!original("[video]\noriginal_maps=true"));
+    assert!(original("[mods]\nenabled=false"));
+    assert!(!original("[mods]\nenabled=false\n[video]\noriginal_presentation=false"));
+    assert!(original("[video]\noriginal_maps=false\noriginal_presentation=true"));
+}
+
+#[test]
+#[ignore = "requires isolated PE2_HOME with installed pack and video.original_presentation=true"]
+fn original_keeps_the_installed_pack_offline() {
+    assert!(installed());
+    assert!(crate::config::get().original_presentation());
+    assert!(!artwork_active());
+    assert!(modules().is_empty());
+    assert!(!crate::runtime::gpu::aya_enabled());
+    let home = crate::paths::user_dir();
+    for asset in ["models/aya.bin", "maps/icons.png", "aya.png", "cast/aya-jacket-0.png"] {
+        assert!(!is_file(&home.join(asset)));
+        assert_eq!(open(home.join(asset)).err().unwrap().kind(), io::ErrorKind::NotFound);
+    }
+    assert!(installed());
+}
+
+#[test]
 fn bounded_seek_keeps_independent_cursors() {
     let file = Arc::new(Mutex::new(File::open(std::env::current_exe().unwrap()).unwrap()));
     let mut a = Reader { file: file.clone(), base: 0, len: 2, pos: 0 };

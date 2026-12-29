@@ -23,12 +23,6 @@ const PAGES: [(u64, u16); 17] = [
     (0x0d1ce58dd7107e2a, 30504),
 ];
 
-// Keep the plan, enemy stencil and marker sheet together. For Crisp, skip
-// even the filtered map fallback so the GPU samples native texels directly.
-pub(super) fn redrawn() -> bool {
-    !crate::config::get().video.original_maps.unwrap_or(false)
-}
-
 pub(super) fn marker(st: &DrawState, sh: &Shading, rect: (i32, i32, i32, i32)) -> bool {
     if !sh.textured
         || sh.clut_y != 257

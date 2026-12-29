@@ -161,11 +161,21 @@ pub struct Video {
     /// The picture at whole multiples of its height, with black borders
     /// (graphics card presentation; default off).
     pub integer_scaling: Option<bool>,
-    /// The 16:9 view: the scene enlarged to fill 16:9 in the
-    /// field, the interface in a 4:3 frame in the middle (default on).
+    /// Field framing. The interface stays centered in its 4:3 frame.
+    pub aspect_ratio: Option<String>,
+    /// Legacy field framing when aspect_ratio is absent (true = 16:9).
     pub widescreen: Option<bool>,
-    /// Use the console's point-sampled GPS art and markers instead of the redrawn set.
-    pub original_maps: Option<bool>,
+    /// Play using disc artwork even when the HD Pack is installed.
+    pub original_presentation: Option<bool>,
+    /// An old GPS-only choice must not disable the entire pack after an upgrade.
+    #[serde(rename = "original_maps")]
+    pub _legacy_original_maps: Option<bool>,
+}
+
+impl Config {
+    pub fn original_presentation(&self) -> bool {
+        self.video.original_presentation.unwrap_or(self.mods.enabled == Some(false))
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]

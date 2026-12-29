@@ -27,7 +27,7 @@ Aya’s story, the original combat, puzzles and single-player progression guide 
 
 ## Install on Windows
 
-[Download the Windows launcher](https://github.com/MercyByDegrees/Parasite-Eve-II-Divergent-Evolution/releases/latest/download/PE2DE-windows-x86.zip) or use the [website mirror](https://pe2de.com/). Extract the ZIP into a writable folder, keep the licenses folder beside PE2DE.exe and open PE2DE.exe. Choose your two original US disc images in Setup. The HD Pack is required to play. Select **Download HD Pack** or browse for an existing pack ZIP, then select **Finish** after verification. Interrupted downloads can resume.
+[Download the Windows launcher](https://github.com/MercyByDegrees/Parasite-Eve-II-Divergent-Evolution/releases/latest/download/PE2DE-windows-x86.zip) or use the [website mirror](https://pe2de.com/). Extract the ZIP into a writable folder, keep the licenses folder beside PE2DE.exe and open PE2DE.exe. Choose your two original US disc images in Setup. Play with the original artwork or install the optional HD Pack. Select **Download HD Pack** or browse for an existing pack ZIP, then select **Finish**. Interrupted downloads can resume.
 
 **Upgrading from Definitive Edition?** Open the launcher once. It moves your existing HD Pack and paused downloads from `DefinitiveEdition` to `DivergentEvolution` without downloading the pack again. If a file is locked or both folders contain the same filename, the launcher leaves the conflicting files in place. Keep both folders until you have checked your installation.
 
@@ -43,7 +43,7 @@ In **Easy Setup**, select US Disc 1 (SLUS-01042) and Disc 2 (SLUS-01055). Choose
 
 RecompLauncher keeps your cards in `recompdata/memcards`, settings in `recompdata/settings/pe2.toml` and logs in `recompdata/logs`. To bring over a save, close the game and copy your card into that memcards folder. Slot 1 defaults to `pe2_card1.mcd`. Back up any existing card first.
 
-**Play** offers the HD Pack if it's missing. Play with the original graphics, download the artwork, or choose a local ZIP. For a newer local ZIP, keep its signed `.release` file beside it. After a successful install the game starts automatically.
+**Play** offers the HD Pack if it's missing and Divergent Evolution is selected. Play with the original graphics, download the artwork, or choose a local ZIP. For a newer local ZIP, keep its signed `.release` file beside it. After a successful install the game starts automatically.
 
 With a pack installed, PE2DE checks for a signed artwork update. Choose **Update and play** or **Play now, update later**. If the pack is current or the check times out, the game starts without a prompt. No artwork downloads until you choose it. The pack stays in `recompdata/DivergentEvolution`.
 
@@ -54,7 +54,9 @@ For manual verification, repair or other settings, choose **Game Settings → St
 - **Faster camera cuts.** As Aya moves, the game preloads nearby HD backgrounds and caches them at display size. That gives the next shot a head start even on your first trip through a room.
 - **Faster doors.** The next room can load while the door sound plays. Both speed options let the PC skip PlayStation-era CPU, disc and image decoding delays during loading. Timed scenes keep their pacing so the action stays in sync with the music, including the Brahman intro.
 - **HD artwork and menus.** The renderer supports replacement backgrounds, foregrounds, character and creature textures, and movies. We’ve also worked on redrawn maps, key item renders, Parasite Energy icons and HUD elements.
-- **Map style.** At internal resolutions above 1×, choose **Redrawn** (default) or **Original (Crisp)** under **Enhancements** to keep the PlayStation map artwork.
+- **Presentation Style.** Choose **Original** for the disc backgrounds, models and maps or **Divergent Evolution** for enhanced artwork in **Settings → Graphics → Enhancements**. The installed HD Pack version appears beside the selector. If the pack is missing, select **Download** or play with the original artwork. Switching styles keeps the pack installed. Use 2× or higher for full detail.
+- **Aspect ratio.** Choose **4:3**, **3:2**, **16:10**, **5:3** or **16:9** in Graphics or in the game's **Option → Video** menu. Narrower ratios show more of the field vertically, with side bars on a widescreen display. Use the right stick or Page Up / Page Down to pan. Menus and movies stay in 4:3.
+- **Cheats.** Settings → Enhancements includes the same eleven options as the game's Cheats menu, including Infinite HP, Infinite MP, Always critical, One-hit kills and EXP and BP multipliers.
 - **Controllers.** Controls shows the connected pad by name. With multiple pads, use the arrows to switch from the last one used. Either pad can navigate Shelter. Gameplay uses the selected pad and can switch to another if it disconnects.
 - **In-game controller setup.** Go to **Option → Controls → Controller** to switch devices, adjust Modern movement thresholds, set L2/R2 sensitivity or test vibration on a native DualSense. Under **D-pad and face** or **Other buttons**, press Confirm, release it, then press the new button. Esc cancels capture. Left and Right also swap assignments. Changes take effect immediately and save when you leave the page. Restore Defaults on the Controller page resets all 16 pad bindings, sensitivity, vibration and device selection. Keyboard bindings stay unchanged.
 - **In-game settings.** Open **Option** from the title screen or status menu for Video, Audio, Controls, Gameplay and Cheats. Esc opens Option or goes back one level. Choose **Return to Title** during play or **Quit Game** from either menu.

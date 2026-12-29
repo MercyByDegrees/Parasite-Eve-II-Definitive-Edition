@@ -106,19 +106,25 @@ pub enum StartupPrompt {
 /// Never hold up an installed game for a slow or unreachable catalog.
 fn offer(
     installed: bool,
+    original: bool,
     check: impl FnOnce() -> Option<std::sync::mpsc::Receiver<crate::pack_store::Release>>,
     timeout: std::time::Duration,
 ) -> Option<StartupPrompt> {
     if !installed {
-        return Some(StartupPrompt::Install);
+        return (!original).then_some(StartupPrompt::Install);
     }
     check()?.recv_timeout(timeout).ok().map(StartupPrompt::Update)
 }
 
 pub fn pack_check(discs: [PathBuf; 2]) -> std::process::ExitCode {
     use crate::pack_store;
-    let prompt = offer(pack_store::installed(), pack_store::check_installed, std::time::Duration::from_secs(3))
-        .or_else(|| crate::launcher::needs_sign_in().then_some(StartupPrompt::SignIn));
+    let prompt = offer(
+        pack_store::installed(),
+        crate::config::get().original_presentation(),
+        pack_store::check_installed,
+        std::time::Duration::from_secs(3),
+    )
+    .or_else(|| crate::launcher::needs_sign_in().then_some(StartupPrompt::SignIn));
     let Some(prompt) = prompt else { return std::process::ExitCode::SUCCESS };
     let result = crate::launcher::run(Some(discs), Some(prompt));
     crate::dualsense::rumble::shutdown();
@@ -205,13 +211,20 @@ mod tests {
     #[test]
     fn artwork_is_optional_and_a_slow_or_empty_check_never_prompts() {
         use std::time::Duration;
-        assert!(matches!(offer(false, || panic!("first run should be local"), Duration::ZERO), Some(StartupPrompt::Install)));
-        assert!(offer(true, || None, Duration::ZERO).is_none());
+        assert!(matches!(
+            offer(false, false, || panic!("first run should be local"), Duration::ZERO),
+            Some(StartupPrompt::Install)
+        ));
+        assert!(offer(false, true, || panic!("Original needs no pack"), Duration::ZERO).is_none());
+        assert!(offer(true, false, || None, Duration::ZERO).is_none());
         let (_tx, rx) = std::sync::mpsc::channel();
-        assert!(offer(true, || Some(rx), Duration::ZERO).is_none());
+        assert!(offer(true, false, || Some(rx), Duration::ZERO).is_none());
         let (tx, rx) = std::sync::mpsc::channel();
         drop(tx);
-        assert!(offer(true, || Some(rx), Duration::ZERO).is_none());
+        assert!(offer(true, false, || Some(rx), Duration::ZERO).is_none());
+        let mut checked = false;
+        assert!(offer(true, true, || { checked = true; None }, Duration::ZERO).is_none());
+        assert!(checked, "Original still checks for updates to an installed pack");
     }
 
     #[test]
@@ -273,6 +286,10 @@ mod tests {
             assert!(!crate::pack_store::is_dir(&home.join("mods")));
             assert!(crate::pack_store::read(&loose).is_err());
             assert!(crate::mods::installed().is_empty());
+            assert!(!crate::mods::enabled());
+            assert!(!crate::runtime::gpu::aya_enabled());
+            crate::runtime::gpu::toggle_aya();
+            assert!(!crate::runtime::gpu::aya_enabled());
             assert_eq!(crate::config::get().general.retroachievements, Some(enabled == "true"));
             assert_eq!(crate::launcher::needs_sign_in(), enabled == "true");
             return;

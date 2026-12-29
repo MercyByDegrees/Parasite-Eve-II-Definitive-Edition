@@ -91,13 +91,16 @@
       "defaults": { "video/fullscreen": "false" }
     },
     {
-      "id": "widescreen", "label": "Widescreen (16:9)", "group": "Video",
-      "help": "Zooms field scenes to fill a widescreen display. Use the right stick or Page Up and Page Down to look up and down.",
+      "id": "aspect_ratio", "label": "Aspect ratio", "group": "Video",
+      "help": "Narrower ratios retain more of each background and add side bars on a 16:9 display. Menus and movies stay 4:3.",
       "choices": [
-        { "label": "Off", "set": { "video/widescreen": "false" } },
-        { "label": "On", "set": { "video/widescreen": "true" } }
+        { "label": "16:9", "set": { "video/aspect_ratio": "\"16:9\"" } },
+        { "label": "5:3", "set": { "video/aspect_ratio": "\"5:3\"" } },
+        { "label": "16:10", "set": { "video/aspect_ratio": "\"16:10\"" } },
+        { "label": "3:2", "set": { "video/aspect_ratio": "\"3:2\"" } },
+        { "label": "4:3", "set": { "video/aspect_ratio": "\"4:3\"" } }
       ],
-      "defaults": { "video/widescreen": "true" }
+      "defaults": { "video/aspect_ratio": "\"16:9\"" }
     },
     {
       "id": "frame_interpolation", "label": "60 fps motion", "group": "Video",
@@ -132,13 +135,13 @@
       "defaults": { "video/hd_fonts": "true" }
     },
     {
-      "id": "original_maps", "label": "Map artwork", "group": "Video",
-      "help": "Redrawn maps require the HD Pack.",
+      "id": "original_presentation", "label": "Presentation Style", "group": "Video",
+      "help": "Divergent Evolution uses the HD Pack. Original uses the original backgrounds, models and maps and leaves the pack installed.",
       "choices": [
-        { "label": "Redrawn", "set": { "video/original_maps": "false" } },
-        { "label": "Original (Crisp)", "set": { "video/original_maps": "true" } }
+        { "label": "Divergent Evolution", "set": { "video/original_presentation": "false" } },
+        { "label": "Original", "set": { "video/original_presentation": "true" } }
       ],
-      "defaults": { "video/original_maps": "false" }
+      "defaults": { "video/original_presentation": "false" }
     },
     {
       "id": "integer_scaling", "label": "Integer scaling", "group": "Video",

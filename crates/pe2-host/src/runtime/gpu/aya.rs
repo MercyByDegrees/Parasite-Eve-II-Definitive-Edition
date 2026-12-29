@@ -24,9 +24,12 @@ mod pack;
 use pack::outfits;
 
 pub fn enabled() -> bool {
-    ENABLED.load(Relaxed)
+    ENABLED.load(Relaxed) && crate::mods::enabled()
 }
 pub fn toggle() {
+    if !crate::mods::enabled() {
+        return;
+    }
     ENABLED.fetch_xor(true, Relaxed);
     STATE.store(0, Relaxed);
     eprintln!("[aya] HD cast, weapons and maps requested={}", enabled());
@@ -200,9 +203,12 @@ fn relocate(bytes: &mut [u8], base: u32) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pc_aya_source(outfit: u32, slot: u32) -> usize {
+    if !enabled() {
+        return 0;
+    }
     let index = outfit as usize;
     let Some(pack) = outfits().get(index) else { return 0 };
-    if !enabled() || slot as usize >= pack.models.len() {
+    if slot as usize >= pack.models.len() {
         return 0;
     }
     static SOURCES: [OnceLock<[usize; 5]>; 4] = [const { OnceLock::new() }; 4];
@@ -282,8 +288,14 @@ pub extern "C" fn pc_aya_weapon(start: u32, bytes: u32, weapon: u32, source: u32
     }
 }
 pub(super) fn weapon(packet: u32) -> Option<Material> {
+    if !enabled() {
+        return None;
+    }
+    equipped_weapon(packet)
+}
+fn equipped_weapon(packet: u32) -> Option<Material> {
     let tag = WEAPON.load(Relaxed);
-    if packet.wrapping_sub(tag as u32) >= ((tag >> 32) as u32 & 0xffff) || !enabled() {
+    if packet.wrapping_sub(tag as u32) >= ((tag >> 32) as u32 & 0xffff) {
         return None;
     }
     Some(match (tag >> 48) as u32 {
@@ -410,13 +422,13 @@ mod tests {
     fn weapon_only_in_own_buffer() {
         pc_aya_weapon(0x80100000, 6512, 26, 0x8011e9fc);
         let bayonet = weapons::identify(26, 0x8011e9fc, 6512).unwrap();
-        assert_eq!(weapon(0x80100000), Some(Material::Weapon(bayonet)));
-        assert_eq!(weapon(0x80100000 + 3256), Some(Material::Weapon(bayonet)));
-        assert!(weapon(0x80100000 + 6512).is_none());
-        assert!(weapon(0x800fffff).is_none());
+        assert_eq!(equipped_weapon(0x80100000), Some(Material::Weapon(bayonet)));
+        assert_eq!(equipped_weapon(0x80100000 + 3256), Some(Material::Weapon(bayonet)));
+        assert!(equipped_weapon(0x80100000 + 6512).is_none());
+        assert!(equipped_weapon(0x800fffff).is_none());
         pc_aya_weapon(0x80100000, 6512, 25, 0x8011e9fc);
-        assert_eq!(weapon(0x80100000), Some(Material::NativeDetail));
+        assert_eq!(equipped_weapon(0x80100000), Some(Material::NativeDetail));
         pc_aya_weapon(0, 0, 0, 0);
-        assert!(weapon(0x80100000).is_none());
+        assert!(equipped_weapon(0x80100000).is_none());
     }
 }

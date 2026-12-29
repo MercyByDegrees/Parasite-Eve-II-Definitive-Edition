@@ -440,6 +440,22 @@ const GAMEPLAY: [(&str, &str, &str); 10] = [
 const GAMEPLAY_CARDS: [(&str, &str, usize); 2] =
     [("Gameplay", "Jogabilidade", 5), ("Cheats", "Trapaças", 5)];
 
+/// Additional rows in the Cheats card use [cheats], unlike the inventory
+/// and save options that retain their original [gameplay] keys.
+const CHEAT_FLAGS: [(&str, &str, &str); 4] = [
+    ("always_critical", "Always critical", "Sempre crítico"),
+    ("infinite_hp", "Infinite HP", "HP infinito"),
+    ("one_hit_kill", "One-hit kills", "Mata com um golpe"),
+    ("infinite_mp", "Infinite MP", "MP infinito"),
+];
+const REWARDS: [(&str, &str); 2] = [("exp_multiplier", "EXP"), ("bp_multiplier", "BP")];
+
+fn reward_multiplier(doc: &toml_edit::DocumentMut, key: &str) -> i64 {
+    let raw = doc.get("cheats").and_then(|t| t.get(key)).and_then(|v| v.as_integer()).unwrap_or(1);
+    // The game's settings parser selects the nearest available choice.
+    crate::settings::cheat_multipliers().map(|(n, _)| n).min_by_key(|n| n.abs_diff(raw)).unwrap_or(1)
+}
+
 /// pe2.toml's options, as the launcher edits them.
 #[derive(Clone)]
 struct Settings {
@@ -459,9 +475,8 @@ struct Settings {
     interpolation: bool,
     crt: bool,
     integer_scaling: bool,
-    /// [video] widescreen: the 16:9 view.
-    widescreen: bool,
-    original_maps: bool,
+    aspect_ratio: &'static str,
+    original_presentation: bool,
     /// [video] hd_fonts.
     hd_fonts: bool,
     /// [video] graphics_api: "auto", "vulkan" or "opengl".
@@ -491,6 +506,8 @@ struct Settings {
     pads: [String; 16],
     /// [gameplay], in GAMEPLAY order.
     gameplay: [bool; GAMEPLAY.len()],
+    cheat_flags: [bool; CHEAT_FLAGS.len()],
+    rewards: [i64; REWARDS.len()],
 }
 
 /// The choices of a setting in percent: `values`, the one it has now (which
@@ -531,8 +548,11 @@ impl Settings {
             interpolation: enhancement("video", "frame_interpolation"),
             crt: flag("video", "crt", false),
             integer_scaling: flag("video", "integer_scaling", false),
-            widescreen: enhancement("video", "widescreen"),
-            original_maps: flag("video", "original_maps", false),
+            aspect_ratio: crate::settings::aspect_ratio(
+                get("video", "aspect_ratio").and_then(|v| v.as_str()),
+                get("video", "widescreen").and_then(|v| v.as_bool()),
+            ),
+            original_presentation: flag("video", "original_presentation", !flag("mods", "enabled", true)),
             hd_fonts: flag("video", "hd_fonts", true),
             graphics_api: get("video", "graphics_api")
                 .and_then(|v| v.as_str())
@@ -581,6 +601,8 @@ impl Settings {
                     .to_string()
             }),
             gameplay: std::array::from_fn(|i| enhancement("gameplay", GAMEPLAY[i].0)),
+            cheat_flags: std::array::from_fn(|i| enhancement("cheats", CHEAT_FLAGS[i].0)),
+            rewards: REWARDS.map(|(key, _)| reward_multiplier(doc, key)),
         }
     }
 
@@ -638,8 +660,9 @@ impl Settings {
         doc["video"]["frame_interpolation"] = value(self.interpolation);
         doc["video"]["crt"] = value(self.crt);
         doc["video"]["integer_scaling"] = value(self.integer_scaling);
-        doc["video"]["widescreen"] = value(self.widescreen);
-        doc["video"]["original_maps"] = value(self.original_maps);
+        crate::settings::save_aspect_ratio(doc, self.aspect_ratio);
+        doc["video"]["original_presentation"] = value(self.original_presentation);
+        doc["video"].as_table_like_mut().unwrap().remove("original_maps");
         doc["video"]["hd_fonts"] = value(self.hd_fonts);
         doc["video"]["graphics_api"] = value(self.graphics_api.as_str());
         doc["video"]["window_size"] = value(self.window_size.as_str());
@@ -665,6 +688,18 @@ impl Settings {
         }
         for (i, (key, _, _)) in GAMEPLAY.iter().enumerate() {
             doc["gameplay"][key] = value(self.gameplay[i]);
+        }
+        if !doc.contains_key("cheats") {
+            doc["cheats"] = toml_edit::table();
+        }
+        for ((key, _, _), enabled) in CHEAT_FLAGS.into_iter().zip(self.cheat_flags) {
+            doc["cheats"][key] = value(enabled);
+        }
+        for ((key, _), multiplier) in REWARDS.into_iter().zip(self.rewards) {
+            // Preserve hand-edited values if the player changed an unrelated option.
+            if reward_multiplier(doc, key) != multiplier {
+                doc["cheats"][key] = value(multiplier);
+            }
         }
     }
 }
@@ -710,6 +745,7 @@ enum Screen {
     /// The first-run setup, at a step.
     Setup(u8),
     PackUpdate,
+    GraphicsDownload,
     PackOffer,
     SignIn,
     Settings,
@@ -789,12 +825,13 @@ fn egui_key_name(key: egui::Key) -> Option<String> {
     key_code(&name).map(|_| name)
 }
 
-fn start_screen(disc_one: bool, both_discs: bool, installed: bool) -> Screen {
-    match (disc_one, both_discs, installed) {
-        (false, _, _) => Screen::Setup(0),
-        (true, false, false) => Screen::Setup(1),
-        (true, true, false) => Screen::Setup(4),
-        (true, _, true) => Screen::Main,
+fn start_screen(disc_one: bool, both_discs: bool, managed: bool) -> Screen {
+    if !disc_one {
+        Screen::Setup(0)
+    } else if managed && !both_discs {
+        Screen::Setup(1)
+    } else {
+        Screen::Main
     }
 }
 
@@ -873,10 +910,8 @@ impl Launcher {
             Screen::SignIn
         } else if offering {
             Screen::PackOffer
-        } else if crate::recomplauncher::managed() && matches!(launcher.checks[0], Some(Ok(()))) && !launcher.both_discs_ready() {
-            Screen::Setup(1)
         } else {
-            start_screen(launcher.saved_disc_ready, launcher.both_discs_ready(), launcher.pack_ready())
+            start_screen(matches!(launcher.checks[0], Some(Ok(()))), launcher.both_discs_ready(), crate::recomplauncher::managed())
         };
         launcher
     }
@@ -963,13 +998,6 @@ impl Launcher {
     /// show what went wrong.
     fn play(&mut self, ctx: &egui::Context, window: Option<isize>) {
         crate::dualsense::rumble::cancel_test();
-        if !crate::recomplauncher::managed() && (!self.hd_installed || !crate::pack_store::installed()) {
-            self.hd_installed = false;
-            self.edit = self.saved.clone();
-            self.recheck();
-            self.go(start_screen(self.saved_disc_ready, self.both_discs_ready(), false));
-            return;
-        }
         let exe = match std::env::current_exe() {
             Ok(e) => e,
             Err(e) => {
@@ -1125,7 +1153,7 @@ impl Launcher {
             );
         }
         let mut buttons = vec![
-            (Icon::Play, lang.t("Play", "Jogar"), ready && self.pack_ready() && !running),
+            (Icon::Play, lang.t("Play", "Jogar"), ready && !running),
             (Icon::Settings, lang.t("Settings", "Configurações"), !running),
             (Icon::Controls, lang.t("Controls", "Controles"), !running),
             (Icon::Setup, lang.t("Setup", "Configuração inicial"), !running),
@@ -1182,6 +1210,8 @@ impl Launcher {
                     Icon::Play => self.play(ui.ctx(), window),
                     Icon::Settings => {
                         self.edit = self.saved.clone();
+                        self.hd_installed = crate::pack_store::installed();
+                        self.hd_version = crate::pack_store::installed_version();
                         self.go(Screen::Settings);
                     }
                     Icon::Controls => {
@@ -1214,8 +1244,6 @@ impl Launcher {
             lang.t("Starting the game...", "Iniciando o jogo...")
         } else if running {
             lang.t("The game is running.", "O jogo está rodando.")
-        } else if !self.pack_ready() {
-            lang.t("Install the HD Pack in Setup.", "Instale o Pacote HD na configuração.")
         } else if !ready {
             lang.t("Choose the disc images in Setup.", "Escolha as imagens dos discos na Configuração inicial.")
         } else if self.checks[1].as_ref().is_some_and(|c| c.is_ok()) {
@@ -1372,21 +1400,40 @@ impl Launcher {
         );
     }
 
-    /// Widescreen works at every scale. The other enhancements require a higher resolution.
     fn enhancements(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
         let (f, e) = (&mut self.focus, &mut self.edit);
         let hi = e.scale > 1;
-        f.choice(
-            ui,
-            lang.t("Map style", "Estilo do mapa"),
-            &mut e.original_maps,
-            &[
-                (false, lang.t("Redrawn", "Redesenhado").to_string()),
-                (true, lang.t("Original (Crisp)", "Original (Nítido)").to_string()),
-            ],
-            hi,
-        );
+        let mut download = false;
+        ui.horizontal(|ui| {
+            ui.strong(lang.t("Presentation Style", "Estilo de apresentação"));
+            if self.hd_installed {
+                ui.colored_label(accent(ui), format!("HD Pack  ·  v{}", self.hd_version));
+            } else {
+                download = f.button(ui, lang.t("Download", "Baixar"), true);
+            }
+        });
+        f.choice(ui, "", &mut e.original_presentation, &[
+            (false, "Divergent Evolution".to_owned()),
+            (true, lang.t("Original", "Original").to_owned()),
+        ], true);
+        ui.weak(if e.original_presentation {
+            lang.t("Original backgrounds, models and maps.", "Cenários, modelos e mapas originais.")
+        } else if !self.hd_installed {
+            lang.t("Original graphics until the HD Pack is installed.", "Gráficos originais até instalar o Pacote HD.")
+        } else if !hi {
+            lang.t("Use 2× or higher for full detail.", "Use 2× ou mais para todos os detalhes.")
+        } else {
+            lang.t("Enhanced backgrounds, models and maps.", "Cenários, modelos e mapas aprimorados.")
+        });
+        ui.add_space(5.);
+        f.choice(ui, lang.t("Aspect ratio", "Proporção"), &mut e.aspect_ratio,
+            &crate::settings::ASPECT_RATIOS.map(|ratio| (ratio, ratio.to_owned())), true);
+        ui.weak(lang.t(
+            "Narrower ratios show more above and below, with side bars. Pan with the right stick or Page Up / Down. Menus and movies stay 4:3.",
+            "Proporções menores mostram mais em cima e embaixo, com barras laterais. Use o analógico direito ou Page Up / Down. Menus e vídeos ficam em 4:3.",
+        ));
+        ui.separator();
         f.checkbox(
             ui,
             &mut e.subpixel,
@@ -1418,16 +1465,17 @@ impl Launcher {
             lang.t("Smooth motion (60 fps)", "Movimento suave (60 fps)"),
             hi && e.subpixel,
         );
-        f.checkbox(
-            ui,
-            &mut e.widescreen,
-            lang.t("Widescreen 16:9", "Widescreen 16:9"),
-            true,
-        );
-        ui.label(lang.t(
-            "In the field the scene is enlarged to fill 16:9, cut a little above and below (never stretched); the right stick or Page Up / Page Down looks up and down. The interface stays in a 4:3 frame in the middle. The title, menus, loading screens and movies stay 4:3.",
-            "No jogo, a cena é ampliada para preencher 16:9, cortando um pouco em cima e embaixo (nunca esticada); o analógico direito ou Page Up / Page Down olham para cima e para baixo. A interface fica num quadro 4:3 no meio. Título, menus, telas de carregamento e filmes continuam 4:3.",
-        ));
+        if download {
+            self.recheck();
+            if matches!(self.screen, Screen::Setup(_)) {
+                self.go(Screen::Setup(4));
+            } else {
+                self.go(Screen::GraphicsDownload);
+            }
+            if self.both_discs_ready() && crate::pack_store::available() {
+                self.start_install(ui.ctx(), pack::Operation::Install);
+            }
+        }
     }
 
     fn language(&mut self, ui: &mut egui::Ui, label: &str) {
@@ -1473,12 +1521,13 @@ impl Launcher {
             }
         }
         if self.install_job.is_some() { return; }
-        let discs_ok = self.both_discs_ready() || (self.hd_installed && self.required_discs_ready());
-        if step == 1 && !discs_ok {
+        if self.screen != Screen::Setup(step) { return; }
+        let discs_ok = self.required_discs_ready();
+        if step == 1 && (!discs_ok || (!self.hd_installed && !self.both_discs_ready())) {
             ui.add_space(8.0);
             ui.label(if crate::recomplauncher::managed() {
                 lang.t("Select both US discs to continue.", "Selecione os dois discos dos EUA para continuar.")
-            } else if self.hd_installed {
+            } else if !discs_ok {
                 lang.t("Select Disc 1 to continue.", "Selecione o disco 1 para continuar.")
             } else {
                 lang.t("Both US discs are required to install the HD Pack.",
@@ -1501,7 +1550,7 @@ impl Launcher {
                         go = Some(Screen::Setup(step + 1));
                     }
                 }
-            } else if self.pack_ready() && self.focus.primary(ui, lang.t("Finish", "Concluir"), discs_ok) {
+            } else if self.focus.primary(ui, lang.t("Finish", "Concluir"), discs_ok) {
                 self.save();
                 if self.message.is_none() { go = Some(Screen::Main); }
             }
@@ -1537,14 +1586,9 @@ impl Launcher {
         matches!(self.checks[0], Some(Ok(()))) && (!crate::recomplauncher::managed() || self.both_discs_ready())
     }
 
-    // The HD Pack is optional under either external launcher.
-    fn pack_ready(&self) -> bool {
-        self.hd_installed || crate::recomplauncher::managed()
-    }
-
     /// Use the last explicit disc check. Setup runs this on every repaint.
     fn saved_ready(&self) -> bool {
-        self.pack_ready() && self.saved_disc_ready
+        self.saved_disc_ready
     }
 
     /// The Enhancements tab groups the gameplay options.
@@ -1569,7 +1613,7 @@ impl Launcher {
         );
     }
 
-    /// GAMEPLAY_CARDS' group `n`, its options' checkboxes in a card.
+    /// GAMEPLAY_CARDS' group `n`, including reward selectors for Cheats.
     fn gameplay_card(&mut self, ui: &mut egui::Ui, n: usize) {
         let lang = self.lang();
         let first: usize = GAMEPLAY_CARDS[..n].iter().map(|c| c.2).sum();
@@ -1577,6 +1621,18 @@ impl Launcher {
         card(ui, lang.t(en, pt), |ui| {
             for (i, &(_, en, pt)) in GAMEPLAY.iter().enumerate().skip(first).take(count) {
                 self.focus.checkbox(ui, &mut self.edit.gameplay[i], lang.t(en, pt), true);
+            }
+            if n == 1 {
+                ui.separator();
+                for ((_, en, pt), enabled) in CHEAT_FLAGS.into_iter().zip(&mut self.edit.cheat_flags) {
+                    self.focus.checkbox(ui, enabled, lang.t(en, pt), true);
+                }
+                let choices: Vec<_> = crate::settings::cheat_multipliers()
+                    .map(|(n, label)| (n, label.to_owned()))
+                    .collect();
+                for ((_, label), multiplier) in REWARDS.into_iter().zip(&mut self.edit.rewards) {
+                    self.focus.choice(ui, label, multiplier, &choices, true);
+                }
             }
         });
     }
@@ -1599,7 +1655,7 @@ impl Launcher {
         self.settings_tab = tab;
         ui.add_space(10.0);
         // The panel's height, but for the buttons below.
-        egui::ScrollArea::vertical().max_height(ui.available_height() - 64.0).show(ui, |ui| match tab {
+        egui::ScrollArea::vertical().id_salt(("settings", tab)).max_height(ui.available_height() - 64.0).show(ui, |ui| match tab {
             0 => {
                 card(ui, lang.t("Launcher", "Launcher"), |ui| {
                     self.language(ui, lang.t("Language", "Idioma"));
@@ -1666,6 +1722,7 @@ impl Launcher {
                 card(ui, lang.t("Memory cards", "Memory cards"), |ui| self.cards(ui));
             }
         });
+        if self.screen != Screen::Settings { return; }
         to_bottom(ui);
         ui.horizontal(|ui| {
             if self.focus.primary(ui, lang.t("Save", "Salvar"), !self.ra_account.signing_in()) {
@@ -2017,6 +2074,10 @@ impl eframe::App for Launcher {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         if self.screen != Screen::Main && self.capture.is_none() && self.install_job.is_none() && self.nav.contains(&Nav::Back) {
+            if self.screen == Screen::GraphicsDownload {
+                self.go(Screen::Settings);
+                return;
+            }
             if self.screen == Screen::PackOffer {
                 self.finish_offer(&ctx);
                 return;
@@ -2034,7 +2095,7 @@ impl eframe::App for Launcher {
         // moving the focus.
         let nav = if self.capture.is_some() { Vec::new() } else { self.nav.clone() };
         self.focus.frame(&nav);
-        let compact = matches!(self.screen, Screen::Setup(_) | Screen::PackUpdate | Screen::PackOffer) && full.width() >= 910.;
+        let compact = matches!(self.screen, Screen::Setup(_) | Screen::PackUpdate | Screen::GraphicsDownload | Screen::PackOffer) && full.width() >= 910.;
         let wide_panel = self.screen != Screen::Main && !compact;
         cover::backdrop(ui, self.art.as_ref(), wide_panel);
         if self.screen == Screen::Main {
@@ -2062,7 +2123,7 @@ impl eframe::App for Launcher {
                         match self.screen {
                             Screen::Main => {}
                             Screen::Setup(step) => self.setup_screen(ui, step),
-                            Screen::PackUpdate => self.update_screen(ui),
+                            Screen::PackUpdate | Screen::GraphicsDownload => self.update_screen(ui),
                             Screen::PackOffer => self.offer_screen(ui),
                             Screen::SignIn => self.sign_in_screen(ui),
                             Screen::Settings => self.settings_screen(ui),
@@ -2317,10 +2378,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn missing_pack_routes_to_setup_even_with_saved_discs() {
+    fn original_play_does_not_require_a_pack() {
         assert!(start_screen(false, false, false) == Screen::Setup(0));
-        assert!(start_screen(true, false, false) == Screen::Setup(1));
-        assert!(start_screen(true, true, false) == Screen::Setup(4));
+        assert!(start_screen(true, false, true) == Screen::Setup(1));
+        assert!(start_screen(true, false, false) == Screen::Main);
         assert!(start_screen(true, true, true) == Screen::Main);
     }
 
@@ -2381,38 +2442,96 @@ mod tests {
     fn launcher_matches_the_gameplay_and_cheats_pages() {
         assert_eq!(GAMEPLAY_CARDS[1].0, "Cheats");
         assert_eq!(GAMEPLAY_CARDS.iter().map(|c| c.2).sum::<usize>(), GAMEPLAY.len());
-        let cheats: Vec<_> = GAMEPLAY[GAMEPLAY_CARDS[0].2..].iter().map(|s| s.0).collect();
-        assert_eq!(cheats, ["unified_boxes", "bigger_inventory", "full_to_box", "stack_items", "save_anywhere"]);
+        let mut launcher: Vec<_> = GAMEPLAY[GAMEPLAY_CARDS[0].2..].iter().map(|s| ("gameplay", s.0)).collect();
+        launcher.extend(CHEAT_FLAGS.iter().map(|s| ("cheats", s.0)));
+        launcher.extend(REWARDS.iter().map(|s| ("cheats", s.0)));
+        let mut game: Vec<_> = crate::settings::cheat_keys().collect();
+        launcher.sort_unstable();
+        game.sort_unstable();
+        assert_eq!(launcher, game);
+    }
+
+    #[test]
+    fn all_combat_cheats_and_rewards_round_trip_with_the_game() {
+        let mut doc: toml_edit::DocumentMut = EXAMPLE.parse().unwrap();
+        doc.remove("cheats");
+        let mut s = Settings::load(&doc);
+        assert_eq!(s.cheat_flags, [false; 4]);
+        assert_eq!(s.rewards, [1, 1]);
+        for (flags, rewards) in [
+            ([true, false, true, false], [10, 2]),
+            ([false, true, false, true], [3, 5]),
+            ([false; 4], [1, 1]),
+        ] {
+            s.cheat_flags = flags;
+            s.rewards = rewards;
+            s.store(&mut doc);
+            let game: crate::config::Config = toml::from_str(&doc.to_string()).unwrap();
+            let c = game.cheats;
+            assert_eq!([c.always_critical, c.infinite_hp, c.one_hit_kill, c.infinite_mp], flags.map(Some));
+            assert_eq!([c.exp_multiplier, c.bp_multiplier], rewards.map(|n| Some(n as u32)));
+            assert_eq!(game.gameplay.save_anywhere, Some(false));
+            s = Settings::load(&doc);
+            assert_eq!(s.cheat_flags, flags);
+            assert_eq!(s.rewards, rewards);
+        }
+    }
+
+    #[test]
+    fn shows_effective_rewards_without_rewriting_custom_values() {
+        let mut doc: toml_edit::DocumentMut = EXAMPLE.parse().unwrap();
+        doc["cheats"]["exp_multiplier"] = toml_edit::value(4);
+        doc["cheats"]["bp_multiplier"] = toml_edit::value(100);
+        let s = Settings::load(&doc);
+        assert_eq!(s.rewards, [3, 10]);
+        s.store(&mut doc);
+        assert_eq!(doc["cheats"]["exp_multiplier"].as_integer(), Some(4));
+        assert_eq!(doc["cheats"]["bp_multiplier"].as_integer(), Some(100));
     }
 
     #[test]
     fn first_run_enhancements_respect_saved_choices() {
         let mut doc: toml_edit::DocumentMut = EXAMPLE.parse().unwrap();
         let mut s = Settings::load(&doc);
-        assert!(s.scale > 1 && s.subpixel && s.interpolation && s.widescreen);
+        assert!(s.scale > 1 && s.subpixel && s.interpolation && s.aspect_ratio == "16:9");
         for (i, (key, _, _)) in GAMEPLAY.iter().enumerate() {
             assert_eq!(s.gameplay[i], matches!(*key, "fast_camera_changes" | "fast_doors"), "{key}");
         }
         s.interpolation = false;
-        s.widescreen = false;
+        s.aspect_ratio = "4:3";
         s.gameplay.fill(false);
         s.store(&mut doc);
         let saved = Settings::load(&doc);
-        assert!(!saved.interpolation && !saved.widescreen && !saved.gameplay.contains(&true));
+        assert!(!saved.interpolation && saved.aspect_ratio == "4:3" && !saved.gameplay.contains(&true));
     }
 
     #[test]
-    fn map_style_defaults_to_redrawn_and_round_trips_both_ways() {
+    fn aspect_ratio_round_trips_and_respects_old_widescreen_configs() {
+        let mut doc: toml_edit::DocumentMut = "[video]\nwidescreen=false\noriginal_maps=true".parse().unwrap();
+        let mut s = Settings::load(&doc);
+        assert_eq!(s.aspect_ratio, "4:3");
+        assert!(!s.original_presentation);
+        for ratio in crate::settings::ASPECT_RATIOS {
+            s.aspect_ratio = ratio;
+            s.store(&mut doc);
+            assert_eq!(Settings::load(&doc).aspect_ratio, ratio);
+            assert_eq!(doc["video"]["widescreen"].as_bool(), Some(ratio != "4:3"));
+            assert!(doc["video"].get("original_maps").is_none());
+        }
+    }
+
+    #[test]
+    fn presentation_defaults_to_enhanced_and_round_trips_both_ways() {
         let mut doc: toml_edit::DocumentMut = EXAMPLE.parse().unwrap();
         let mut s = Settings::load(&doc);
-        assert!(!s.original_maps);
+        assert!(!s.original_presentation);
         for original in [true, false] {
-            s.original_maps = original;
+            s.original_presentation = original;
             s.store(&mut doc);
             let saved = doc.to_string();
             let config: crate::config::Config = toml::from_str(&saved).unwrap();
-            assert_eq!(config.video.original_maps, Some(original));
-            assert_eq!(Settings::load(&saved.parse().unwrap()).original_maps, original);
+            assert_eq!(config.video.original_presentation, Some(original));
+            assert_eq!(Settings::load(&saved.parse().unwrap()).original_presentation, original);
         }
     }
 
@@ -2495,7 +2614,7 @@ mod tests {
         s.ra_popup_seconds = 9;
         s.language = Lang::Pt;
         s.confirm_exit = false;
-        s.widescreen = true;
+        s.aspect_ratio = "16:9";
         s.discord = false;
         s.retroachievements = true;
         s.hd_fonts = false;

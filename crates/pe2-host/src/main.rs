@@ -571,13 +571,15 @@ fn main() -> ExitCode {
         logfile::drain();
         return ExitCode::SUCCESS;
     }
-    if !extract && !tests && !managed && !pack_store::ready_to_play() {
-        let problem = "The HD Pack is required. Open PE2DE Setup to install or repair it.";
-        eprintln!("pe2: {problem}");
-        if !unattended {
-            show_error(problem);
-        }
-        return ExitCode::FAILURE;
+    if !extract && !tests {
+        let style = if pack_store::artwork_active() {
+            "Divergent Evolution"
+        } else if config::get().original_presentation() {
+            "Original"
+        } else {
+            "Original (HD Pack unavailable or disabled)"
+        };
+        eprintln!("pe2: presentation: {style}");
     }
     let disc1 = &mut discs[0];
     let (exe_name, exe) = match disc::iso9660::boot_executable(disc1.as_mut()) {

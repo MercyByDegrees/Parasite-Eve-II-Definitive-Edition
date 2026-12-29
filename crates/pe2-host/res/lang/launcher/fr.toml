@@ -1,9 +1,6 @@
 # The launcher in French ([general] language = "fr"): each of its English
 # texts -> its translation (a text not here stays in English).
 
-"Map style" = "Style de carte"
-"Redrawn" = "Redessinée"
-"Original (Crisp)" = "Originale (nette)"
 
 "Fast camera changes" = "Changements de caméra rapides"
 "Fast doors" = "Portes rapides"
@@ -37,8 +34,6 @@
 "Graphics API" = "API graphique"
 "CRT look (scanlines)" = "Aspect CRT (lignes de balayage)"
 "Integer scaling (sharp, with borders)" = "Mise à l'échelle entière (nette, avec bordures)"
-"Widescreen 16:9" = "Écran large 16:9"
-"In the field the scene is enlarged to fill 16:9, cut a little above and below (never stretched); the right stick or Page Up / Page Down looks up and down. The interface stays in a 4:3 frame in the middle. The title, menus, loading screens and movies stay 4:3." = "En jeu, la scène est agrandie pour remplir le 16:9, un peu coupée en haut et en bas (jamais étirée) ; le stick droit ou Page précédente / Page suivante regarde vers le haut et le bas. L'interface reste dans un cadre 4:3 au milieu. L'écran titre, les menus, les écrans de chargement et les films restent en 4:3."
 "Start in full screen (Alt+Enter toggles)" = "Démarrer en plein écran (Alt+Entrée bascule)"
 "Hide the mouse cursor in full screen" = "Masquer le curseur en plein écran"
 "Sub-pixel precision (no wobbling)" = "Précision sub-pixel (sans tremblement)"
@@ -104,8 +99,6 @@
 "Preparing download" = "Préparation du téléchargement"
 "Pause download" = "Suspendre"
 "HD Pack installed" = "Pack HD installé"
-"Install the HD Pack to play. Download it or choose an existing ZIP." = "Installez le pack HD pour jouer. Téléchargez-le ou choisissez un fichier ZIP existant."
-"Install the HD Pack in Setup." = "Installez le pack HD dans la configuration."
 "Verify" = "Vérifier"
 "Resume download" = "Reprendre"
 "Update / Repair" = "Mettre à jour / Réparer"
@@ -122,6 +115,10 @@
 "Save Anywhere" = "Sauvegarder partout"
 "Gameplay" = "Jeu"
 "Cheats" = "Codes de triche"
+"Always critical" = "Coups critiques"
+"Infinite HP" = "HP infinis"
+"One-hit kills" = "Tuer en un coup"
+"Infinite MP" = "MP infinis"
 "Ask before closing the window" = "Demander avant de fermer la fenêtre"
 "These settings are also in the game's Option menu under Gameplay and Cheats." = "En jeu, ces réglages sont dans Options, sous Jeu et Codes de triche."
 "HD Pack update available" = "Mise à jour du pack HD disponible"
@@ -133,3 +130,12 @@
 "Download HD Pack and play" = "Télécharger le pack HD et jouer"
 "Sign in to start tracking. Windows Credential Manager stores your username and token on this PC." = "Connectez-vous pour suivre vos succès. Le Gestionnaire d’identifiants Windows conserve votre nom d’utilisateur et votre jeton sur ce PC."
 "Play without tracking" = "Jouer sans suivi"
+
+"Presentation Style" = "Style visuel"
+"Download" = "Télécharger"
+"Original backgrounds, models and maps." = "Décors, modèles et cartes d’origine."
+"Original graphics until the HD Pack is installed." = "Graphismes d’origine en attendant le pack HD."
+"Use 2× or higher for full detail." = "Choisissez 2× ou plus pour tous les détails."
+"Enhanced backgrounds, models and maps." = "Décors, modèles et cartes améliorés."
+"Aspect ratio" = "Format"
+"Narrower ratios show more above and below, with side bars. Pan with the right stick or Page Up / Down. Menus and movies stay 4:3." = "Les formats étroits affichent davantage en haut et en bas, avec des bandes latérales. Utilisez le stick droit ou Page haut/bas. Menus et vidéos en 4:3."

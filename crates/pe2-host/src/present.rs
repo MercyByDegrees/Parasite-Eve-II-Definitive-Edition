@@ -1,5 +1,5 @@
 //! Shows the game's picture in the window through the graphics card,
-//! letterboxed at 4:3: the hardware layer's latched picture, already on the
+//! fitted to the selected ratio: the hardware layer's latched picture, already on the
 //! card, or else the CPU's (sent as a texture). Optionally as a CRT
 //! television would ([video] crt): scanlines and an aperture grille; and
 //! at whole multiples of its height ([video] integer_scaling).
@@ -33,7 +33,7 @@ fn vs(@builtin(vertex_index) i: u32) -> Out {
 // take whole texels (the picture shown at whole multiples of its size);
 // z, w: the picture's size in texels.
 @group(0) @binding(2) var<uniform> params: vec4<f32>;
-// The 16:9 view ([video] widescreen): x, the 4:3 frame's part of the width shown
+// Field framing ([video] aspect_ratio): x, the 4:3 frame's part of the width shown
 // (1: the window is the picture's), which is also the part of the
 // picture's height the enlarged scene shows; y, where that part starts; z,
 // 1 when wide: the scene enlarged to fill the width, the interface (`ui`)
@@ -103,7 +103,7 @@ fn fs(input: Out) -> @location(0) vec4<f32> {
 }
 "#;
 
-/// Looking up or down in the 16:9 view, to see what it crops: PgUp and
+/// Looking up or down in a wide view, to see what it crops: PgUp and
 /// PgDn held (unless bound to buttons), and the right stick's vertical
 /// axis, up positive (gamepad.rs, as f32 bits).
 pub static LOOK_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -150,7 +150,7 @@ pub struct Presenter {
     /// The shader's crop (see `crop` there), and what it holds.
     crop: wgpu::Buffer,
     crop_now: [f32; 4],
-    /// Where the 16:9 view looks, -1 down to 1 up, easing toward
+    /// Where a wide view looks, -1 down to 1 up, easing toward
     /// `look_wanted` (back to the middle when let go).
     look: f32,
     /// The bind group of the hardware layer's picture, by its size and
@@ -472,12 +472,7 @@ impl Presenter {
         if (wanted - self.look).abs() < 0.002 {
             self.look = wanted;
         }
-        let look = self.look;
-        let crop = cropped.map_or([1.0, 0.0, 0.0, 0.0], |c| {
-            let part = (4.0 * c.height as f32) / (3.0 * c.width as f32);
-            let y = (c.y - look * 0.5).clamp(0.0, 1.0);
-            [part, (1.0 - part) * y, if wide { 1.0 } else { 0.0 }, 0.0]
-        });
+        let crop = crop_params(cropped, wide, self.look);
         if crop != self.crop_now {
             gfx.queue.write_buffer(&self.crop, 0, &crop.map(f32::to_le_bytes).concat());
             self.crop_now = crop;
@@ -619,7 +614,7 @@ impl Presenter {
     }
 }
 
-/// F9 in the 16:9 view: save the window's picture at the next frame.
+/// F9 in a wide view: save the window's picture at the next frame.
 pub static SHOT_REQUEST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// A picture to save: its path, width, height and RGB pixels.
@@ -721,7 +716,7 @@ fn fit(ww: u32, wh: u32, w: u32, h: u32) -> (u32, u32) {
     }
 }
 
-/// The picture cut to a wider shape, without stretching (the 16:9 view).
+/// The picture cut to a wider shape, without stretching.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Crop {
     width: u32,
@@ -731,22 +726,40 @@ struct Crop {
     y: f32,
 }
 
-/// The 16:9 view (experimental): PE2_WIDESCREEN, else the setting ([video]
-/// widescreen; the pause menu's Options). In the field the scene is
-/// enlarged to fill 16:9 (cut above and below, never stretched) and the
-/// interface stays whole in a 4:3 frame in the middle; the title, menus,
-/// loading screens and movies stay 4:3.
+/// Only wide field views need the interface separated from the scene.
 pub fn widescreen() -> bool {
-    static FORCED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
-    FORCED
-        .get_or_init(|| std::env::var("PE2_WIDESCREEN").ok().map(|v| v.trim() != "0"))
-        .unwrap_or_else(|| crate::settings::flag(crate::settings::Id::Widescreen))
+    crop().is_some()
 }
 
-/// The shape shown in the 16:9 view, the part of the picture's height in
-/// the middle (moved by the look up and down).
 fn crop() -> Option<Crop> {
-    widescreen().then_some(Crop { width: 16, height: 9, y: 0.5 })
+    static FORCED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    let forced = FORCED.get_or_init(|| std::env::var("PE2_WIDESCREEN").ok().map(|v| v.trim() != "0"));
+    crop_for(match forced {
+        Some(false) => "4:3",
+        Some(true) => "16:9",
+        None => crate::settings::word(crate::settings::Id::AspectRatio),
+    })
+}
+
+fn crop_for(ratio: &str) -> Option<Crop> {
+    let (width, height) = match ratio {
+        "3:2" => (3, 2),
+        "16:10" => (16, 10),
+        "5:3" => (5, 3),
+        "16:9" => (16, 9),
+        _ => return None,
+    };
+    Some(Crop { width, height, y: 0.5 })
+}
+
+/// The visible fraction of the scene's height also centers the full 4:3 HUD.
+/// Always composite a latched UI layer, even on the first frame back at 4:3.
+fn crop_params(cropped: Option<Crop>, wide: bool, look: f32) -> [f32; 4] {
+    let ui = if wide { 1.0 } else { 0.0 };
+    let Some(c) = cropped else { return [1.0, 0.0, ui, 0.0] };
+    let part = (4.0 * c.height as f32) / (3.0 * c.width as f32);
+    let y = (c.y - look * 0.5).clamp(0.0, 1.0);
+    [part, (1.0 - part) * y, ui, 0.0]
 }
 
 /// Whole multiples of the picture: PE2_INTEGER_SCALING, else the setting
@@ -774,7 +787,25 @@ fn bytemuck_u32(words: &[u32]) -> &[u8] {
 
 #[cfg(test)]
 mod tests {
-    use super::viewport;
+    use super::{crop_for, crop_params, fit, viewport};
+
+    #[test]
+    fn field_framing_keeps_the_hud_whole_and_centered() {
+        assert!(crop_for("4:3").is_none());
+        assert_eq!(crop_params(None, false, 0.0), [1.0, 0.0, 0.0, 0.0]);
+        assert_eq!(crop_params(None, true, 1.0), [1.0, 0.0, 1.0, 0.0]);
+        for (&name, width) in crate::settings::ASPECT_RATIOS[1..].iter().zip([1620, 1728, 1800, 1920]) {
+            let c = crop_for(name).unwrap();
+            assert_eq!(fit(1920, 1080, c.width, c.height), (width, 1080));
+            let [part, top, split, _] = crop_params(Some(c), true, 0.0);
+            assert!((part * width as f32 - 1440.0).abs() < 0.001);
+            assert_eq!(top, (1.0 - part) * 0.5);
+            assert_eq!(split, 1.0);
+            assert_eq!(crop_params(Some(c), true, 1.0)[1], 0.0);
+            assert_eq!(crop_params(Some(c), true, -1.0)[1], 1.0 - part);
+            assert_eq!(crop_params(Some(c), false, 0.0)[2], 0.0);
+        }
+    }
 
     /// The shader parses and validates (the card only reports otherwise
     /// when the game starts).

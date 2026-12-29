@@ -196,13 +196,9 @@ pub fn start(discs: &[PathBuf]) {
     });
 }
 
-/// Legacy switches control pack rendering only. They never enable loose mods.
+/// All artwork, including embedded replacements, follows the session's mount.
 pub(crate) fn enabled() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| {
-        let config = crate::config::get();
-        std::env::var("PE2_MODS").ok().map(|v| v.trim() != "0").unwrap_or(config.mods.enabled.unwrap_or(true))
-    })
+    crate::pack_store::artwork_active()
 }
 
 /// `len` bytes at RAM address `address` of a PS-X EXE (its header, then

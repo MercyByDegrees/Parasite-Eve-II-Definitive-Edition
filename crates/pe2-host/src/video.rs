@@ -378,9 +378,15 @@ impl App {
         if crate::runtime::irq::PAUSED.load(Ordering::SeqCst) {
             window.set_title(&format!("{title} — Paused (P) — {w}×{h} — {renderer}"));
         } else {
-            let aya = if crate::runtime::gpu::aya_enabled() { "HD" } else { "Original" };
+            let aya = if !crate::mods::enabled() {
+                "Original"
+            } else if crate::runtime::gpu::aya_enabled() {
+                "HD (F6)"
+            } else {
+                "Original (F6)"
+            };
             let lamps=if crate::lighting::enabled() {"Soft"} else {"Original"};
-            window.set_title(&format!("{title} — {fps:.0} fps — {w}×{h} — {renderer} — Cast + maps: {aya} (F6) — Lamps: {lamps} (F7)"));
+            window.set_title(&format!("{title} — {fps:.0} fps — {w}×{h} — {renderer} — Cast + maps: {aya} — Lamps: {lamps} (F7)"));
         }
     }
 }
