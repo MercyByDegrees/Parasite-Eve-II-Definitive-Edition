@@ -150,6 +150,15 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
     f(s.get_or_insert_with(|| State { card: load(), open: None, pending: None }))
 }
 
+/// Physical slots available to Card::create, in allocation order.
+pub(crate) fn free_blocks() -> u16 {
+    with_state(|s| {
+        (0..BLOCKS)
+            .filter(|&b| s.card.entry(b).state() & 0xF0 == STATE_FREE)
+            .fold(0, |mask, b| mask | (1 << b))
+    })
+}
+
 fn set_checksum(frame: &mut [u8]) {
     frame[FRAME - 1] = frame[..FRAME - 1].iter().fold(0, |a, b| a ^ b);
 }

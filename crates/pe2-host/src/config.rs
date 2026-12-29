@@ -52,6 +52,8 @@ pub struct Gameplay {
     pub stack_items: Option<bool>,
     /// Show Save in the status menu only during safe exploration.
     pub save_anywhere: Option<bool>,
+    /// Use the original single-preview memory card selector.
+    pub classic_save_list: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]

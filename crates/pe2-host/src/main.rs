@@ -23,6 +23,7 @@ mod paths;
 mod pause_menu;
 mod present;
 mod ra;
+mod save_grid;
 mod recomplauncher;
 mod runtime;
 mod settings;

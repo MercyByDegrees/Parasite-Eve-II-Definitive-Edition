@@ -9,6 +9,7 @@ use ab_glyph::{Font, FontRef, ScaleFont};
 use crate::gfx::Gfx;
 
 mod jade;
+pub(crate) mod grid;
 
 struct Card {
     bubble: bool,

@@ -181,6 +181,10 @@ original = 'Fast camera changes'
 text = 'Cámaras rápidas'
 
 [[string]]
+original = 'Classic save list'
+text = 'Lista clásica'
+
+[[string]]
 original = 'Skip intro'
 text = 'Saltar la intro'
 

@@ -33,7 +33,7 @@ use super::sheets::Catalog;
 
 /// The menus' font: Hind Bold, a humanist face near the game's (its
 /// license: res/fonts/LICENSE-Hind.txt).
-const HIND: &[u8] = include_bytes!("../../res/fonts/Hind-Bold.ttf");
+pub(crate) const HIND: &[u8] = include_bytes!("../../res/fonts/Hind-Bold.ttf");
 
 /// The loading captions' font (its license: res/fonts/LICENSE-CourierPrime.txt).
 const COURIER_PRIME: &[u8] = include_bytes!("../../res/fonts/CourierPrime-Regular.ttf");

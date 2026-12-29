@@ -423,11 +423,12 @@ fn translations() -> &'static [HashMap<String, String>] {
 
 /// The [gameplay] options (quality of life): each key,
 /// and its label in English and Portuguese, in GAMEPLAY_CARDS' groups.
-const GAMEPLAY: [(&str, &str, &str); 9] = [
+const GAMEPLAY: [(&str, &str, &str); 10] = [
     ("fast_camera_changes", "Fast camera changes", "Troca de câmera rápida"),
     ("fast_doors", "Fast doors", "Portas rápidas"),
     ("instant_text", "Instant text", "Texto instantâneo"),
     ("skip_intro", "Skip the intro", "Pular a introdução"),
+    ("classic_save_list", "Classic save list", "Lista de saves clássica"),
     ("unified_boxes", "Unified item boxes", "Baús unificados"),
     ("bigger_inventory", "Bigger inventory (30)", "Inventário maior (30)"),
     ("full_to_box", "Full inventory to the box", "Inventário cheio vai pro baú"),
@@ -437,7 +438,7 @@ const GAMEPLAY: [(&str, &str, &str); 9] = [
 
 /// GAMEPLAY's groups: a title (English, Portuguese) and how many options.
 const GAMEPLAY_CARDS: [(&str, &str, usize); 2] =
-    [("Gameplay", "Jogabilidade", 4), ("Cheats", "Trapaças", 5)];
+    [("Gameplay", "Jogabilidade", 5), ("Cheats", "Trapaças", 5)];
 
 /// pe2.toml's options, as the launcher edits them.
 #[derive(Clone)]

@@ -161,6 +161,7 @@ pub struct Presenter {
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     overlay: Overlay,
+    grid: crate::ra::overlay::grid::Layer,
     /// The picture's texture, its size and its bind group.
     frame: Option<(wgpu::Texture, (u32, u32), wgpu::BindGroup)>,
     pixels: Vec<u32>,
@@ -336,6 +337,7 @@ impl Presenter {
             layout,
             sampler,
             overlay: Overlay::new(device, format),
+            grid: crate::ra::overlay::grid::Layer::new(device, format),
             frame: None,
             pixels: Vec::new(),
             stale: false,
@@ -502,6 +504,7 @@ impl Presenter {
         };
         let view = target.texture.create_view(&Default::default());
         let mut encoder = gfx.device.create_command_encoder(&Default::default());
+        self.grid.sync(gfx, &self.sampler);
         let place = (x, y, pw, ph);
         {
             let mut pass = self.encode(&mut encoder, &view, place, card, bind);
@@ -552,6 +555,7 @@ impl Presenter {
         pass.set_pipeline(if card { &self.card_pipeline[look] } else { &self.pipeline[look] });
         pass.set_bind_group(0, bind, &[]);
         pass.draw(0..3, 0..1);
+        self.grid.draw(&mut pass, x, y, pw, ph);
         pass
     }
 

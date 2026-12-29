@@ -1689,6 +1689,58 @@ static inline void _mcCloseFileList(UiObject* listObject, UiPanel* dialogPanel)
     dialogPanel->control.word = USER_INTERFACE_PANEL_ACTIVE;
 }
 
+#ifdef PC_PORT
+// Only replace the selector. The card state machines own validation, polling,
+// opening, overwrite confirmation, reading and writing in both modes.
+typedef struct PcGridRow {
+    s32 block, point, minutes, number, exp, bp, mode, clears;
+    char name[20];
+} PcGridRow;
+
+extern s32 pc_grid_enabled(void);
+extern void pc_grid_close(void);
+extern void pc_grid_remember(const char* name);
+extern s32 pc_grid_step(const PcGridRow* rows, s32 count, s32 saving, s32 preferred, s32 allowNew, s32 key);
+
+static s32 _mcGridSelect(McWork* work, s32 saving)
+{
+    PcGridRow rows[MEMORY_CARD_BLOCK_COUNT] = {0};
+    s32 i, j, key, result;
+    if ((u32)work->entryCount > MEMORY_CARD_BLOCK_COUNT) {
+        pc_grid_close();
+        return -1;
+    }
+    for (i = 0; i < work->entryCount; ++i) {
+        const McSavePreview* p = &work->previews[i];
+        rows[i].block = work->directory[i].head / MEMORY_CARD_SECTORS_PER_BLOCK - 1;
+        if (_mcVerifySavePreviewChecksum(p)) {
+            rows[i].point = p->savePoint;
+            rows[i].minutes = p->playTime;
+            rows[i].number = p->saveNumber;
+            rows[i].exp = p->playerExp;
+            rows[i].bp = p->playerBp;
+            rows[i].mode = p->gameMode;
+            rows[i].clears = p->clearCount;
+            for (j = 0; j < 20; ++j) rows[i].name[j] = work->directory[i].name[j];
+        }
+    }
+    key = padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, gPadCancelButtonMask) ? 2 :
+          padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, gPadConfirmButtonMask) ? 1 :
+          padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, PAD_BUTTON_UP) ? 3 :
+          padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, PAD_BUTTON_DOWN) ? 4 :
+          padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, PAD_BUTTON_LEFT) ? 5 :
+          padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, PAD_BUTTON_RIGHT) ? 6 : 0;
+    result = pc_grid_step(rows, work->entryCount, saving, saving ? work->selectedSlot : 0,
+                          saving && work->entryCount < MEMORY_CARD_BLOCK_COUNT - work->foreignBlockCount, key);
+    if (result == -3) {
+        sndEvtRequestScriptStart(SOUND_MENU_CURSOR, 0, 0);
+    } else if (result >= -1) {
+        sndEvtRequestScriptStart(result < 0 ? SOUND_SYSTEM_CANCEL : SOUND_SYSTEM_CONFIRM, 0, 0);
+    }
+    return result;
+}
+#endif
+
 /// Choose an existing save destination or the New Block row while probing the card.
 ///
 /// Borrows a live dialog object and the cached directory/preview work until its
@@ -1709,6 +1761,15 @@ static void _mcStateSelectSaveFile(Task* dialogTask, McWork* dialogWork)
     _mcDrawPrompt(dialogTask, MEMORY_CARD_PROMPT_SELECT);
 
     listTask = dialogTask->firstChild;
+#ifdef PC_PORT
+    if (listTask == NULL && pc_grid_enabled()) {
+        s32 choice = _mcGridSelect(dialogWork, 1);
+        if (choice >= -1) {
+            dialogObject->resultValue = choice;
+            goto selectionReady;
+        }
+    } else
+#endif
     if (listTask == NULL) {
         if (uiSpawnObject(_gMcSaveFileListDescriptors, dialogWork, USER_INTERFACE_PANEL_ACTIVE,
                           MEMORY_CARD_FILE_LIST_OPENING_DELAY_TICKS, dialogObject) != NULL) {
@@ -1725,6 +1786,9 @@ static void _mcStateSelectSaveFile(Task* dialogTask, McWork* dialogWork)
         if (listObject->result == USER_INTERFACE_RESULT_CONFIRM) {
             dialogObject->resultValue = listObject->resultValue;
             _mcCloseFileList(listObject, &dialogObject->panel);
+#ifdef PC_PORT
+selectionReady:
+#endif
             if (dialogObject->resultValue >= 0) {
                 if (dialogObject->resultValue < dialogWork->entryCount) {
                     const char* directoryName;
@@ -1770,6 +1834,9 @@ static void _mcStateSelectSaveFile(Task* dialogTask, McWork* dialogWork)
         if (syncState == MEMORY_CARD_SYNC_COMPLETE && dialogWork->syncResult != McErrNone) {
             dialogTask->state = MEMORY_CARD_SAVE_STATE_ACCEPT_CARD;
             _mcCloseChildUi(dialogTask, syncState);
+#ifdef PC_PORT
+            pc_grid_close();
+#endif
         }
     } else {
         MemCardExist(dialogWork->channel);
@@ -2171,6 +2238,9 @@ static void _mcStatePrepareSectionWrite(Task* task, McWork* work)
 
     if (work->slotsRemaining == 0) {
         _mcBackupSaveSections();
+#ifdef PC_PORT
+        pc_grid_remember(_gMcFileName);
+#endif
         work->closeAnswer = USER_INTERFACE_LIST_COMMAND_YES;
         task->state       = MEMORY_CARD_SAVE_STATE_CLOSE_PROMPT;
     } else if (work->slotWriteMask & MEMORY_CARD_CURRENT_SECTION_SELECTED) {
@@ -2316,9 +2386,21 @@ static void _mcStateSelectLoadFile(Task* dialogTask, McWork* dialogWork)
     } else if (syncState == MEMORY_CARD_SYNC_COMPLETE && dialogWork->syncResult != McErrNone) {
         dialogTask->state = MEMORY_CARD_LOAD_STATE_ACCEPT_CARD;
         _mcCloseChildUi(dialogTask, syncState);
+#ifdef PC_PORT
+        pc_grid_close();
+#endif
         return;
     }
     listTask = dialogTask->firstChild;
+#ifdef PC_PORT
+    if (listTask == NULL && pc_grid_enabled()) {
+        s32 choice = _mcGridSelect(dialogWork, 0);
+        if (choice >= -1) {
+            dialogObject->resultValue = choice;
+            goto selectionReady;
+        }
+    } else
+#endif
     if (listTask == NULL) {
         if (uiSpawnObject(_gMcLoadFileListDescriptors, dialogWork, USER_INTERFACE_PANEL_ACTIVE,
                           MEMORY_CARD_FILE_LIST_OPENING_DELAY_TICKS, dialogObject) != NULL) {
@@ -2331,6 +2413,9 @@ static void _mcStateSelectLoadFile(Task* dialogTask, McWork* dialogWork)
         if (listObject->result == USER_INTERFACE_RESULT_CONFIRM) {
             dialogObject->resultValue = listObject->resultValue;
             _mcCloseFileList(listObject, &dialogObject->panel);
+#ifdef PC_PORT
+selectionReady:
+#endif
             if (dialogObject->resultValue >= 0) {
                 directoryName  = dialogWork->directory[dialogObject->resultValue].name;
                 filenameCursor = _gMcFileName;
@@ -2598,6 +2683,7 @@ static void _mcStatePrepareSectionRead(Task* dialogTask, McWork* dialogWork)
             gDisplayState.control.flags.pendingPlayerPos = 1;
             dialogTask->state                            = MEMORY_CARD_LOAD_STATE_CLOSE_FILE;
 #ifdef PC_PORT
+            pc_grid_remember(_gMcFileName);
             /* PC: a save made anywhere (item_notice.c) keeps the room's
              * display resource variant, which a load would set to 1. */
             if ((gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.location.unknown_6[0] & 0xF0) == 0xA0) {
