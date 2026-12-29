@@ -82,6 +82,7 @@ pub struct Gpu {
     interp: Option<interp::Interp>,
     adaptive_motion: bool,
     split_motion: bool,
+    pace_motion: bool,
     /// The screen images a mod's pictures last replaced, by where they
     /// went (`Shown`).
     shown: Vec<Shown>,
@@ -307,6 +308,7 @@ pub fn start() {
         interp,
         adaptive_motion,
         split_motion,
+        pace_motion: split_motion && !wine && std::env::var("PE2_PACE_MOTION").as_deref() != Ok("0"),
         cmd_addr: 0,
         cmd_word0: 0,
         shown: Vec::new(),
@@ -1810,7 +1812,8 @@ impl Gpu {
     }
 }
 
-pub fn latch(due: std::time::Instant) -> Option<std::time::Instant> {
+pub fn latch(due: std::time::Instant) -> Option<crate::video::Timing> {
+    use crate::video::Timing;
     // SAFETY: a counter in pgxp.c, also called on the interrupt thread only.
     unsafe { pc_pgxp_tick() };
     let mut guard = GPU.lock().unwrap();
@@ -1858,7 +1861,11 @@ pub fn latch(due: std::time::Instant) -> Option<std::time::Instant> {
         };
         latch_on_card(&g.hw, g.hw.between.as_ref()?, x, y, w, h);
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        return redraw;
+        return redraw.map(|at| if g.pace_motion {
+            Timing::picture(due, true)
+        } else {
+            Timing::Legacy(at)
+        });
     }
     // A cut, menu or other GPU write supersedes the queued drawing.
     if let Some(i) = g.interp.as_mut() {
@@ -1910,6 +1917,9 @@ pub fn latch(due: std::time::Instant) -> Option<std::time::Instant> {
         if g.split_motion && let Some(i) = g.interp.as_mut() {
             if let Some(region) = region {
                 i.defer(kept, region, shown, moved, due);
+                if g.pace_motion {
+                    return Some(Timing::picture(due, false));
+                }
             } else {
                 i.new_frame_hidden();
             }

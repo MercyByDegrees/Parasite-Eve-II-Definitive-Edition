@@ -3114,8 +3114,17 @@ mod tests {
             }
             // Simulate reaching latch at the end of the native field.
             let spare = Instant::now();
-            assert!(gpu::latch(spare - FIELD).is_none());
-            if gpu::latch(spare).is_some() { count += 1; }
+            let native = gpu::latch(spare - FIELD);
+            let midpoint = gpu::latch(spare);
+            if let Some(crate::video::Timing::Picture(frame)) = native {
+                assert!(!frame.midpoint);
+                if let Some(crate::video::Timing::Picture(next)) = midpoint {
+                    assert!(next.midpoint);
+                } else {
+                    assert!(midpoint.is_none());
+                }
+            }
+            if midpoint.is_some() { count += 1; }
         }
         eprintln!("split latch returned {count}/120 intermediate pictures");
         assert!(count >= 110);

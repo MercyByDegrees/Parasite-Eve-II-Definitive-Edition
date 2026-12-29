@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use super::{call_psx, irq};
 
 /// NTSC field rate: 59.94 Hz.
-pub(super) const FIELD: Duration = Duration::from_nanos(16_683_350);
+pub(crate) const FIELD: Duration = Duration::from_nanos(16_683_350);
 /// NTSC horizontal line rate.
 const HSYNC_HZ: f64 = 15_734.264;
 

@@ -51,7 +51,22 @@ fn key_to_button(key: KeyCode) -> Option<u16> {
 const FRAME: Duration = Duration::from_millis(100);
 
 /// Wakes the window's event loop from other threads.
-type Redraw = Option<Instant>;
+mod pacing;
+pub(crate) use pacing::{Clock, Picture};
+
+#[derive(Clone, Copy)]
+pub enum Timing {
+    Legacy(Instant),
+    Picture(Picture),
+}
+
+impl Timing {
+    pub fn picture(due: Instant, midpoint: bool) -> Self {
+        Self::Picture(Picture { due, midpoint, latched: Instant::now(), requested: Instant::now() })
+    }
+}
+
+type Redraw = Option<Timing>;
 static PROXY: std::sync::OnceLock<std::sync::Mutex<winit::event_loop::EventLoopProxy<Redraw>>> = std::sync::OnceLock::new();
 
 /// Each vertical blank, after the picture is latched: the window shows it
@@ -265,7 +280,17 @@ impl ApplicationHandler<Redraw> for App {
         // A cheap spare blank may finish close behind a heavy native blank.
         // Leave the IRQ thread free and let the existing window timer space
         // the pictures. A newer blank always supersedes this deadline.
-        if let Some(at) = redraw && at > Instant::now() {
+        // Coalesced events replace the pending timing tag along with the picture.
+        if let Some(hw) = self.hardware.as_mut() {
+            hw.pending = match redraw {
+                Some(Timing::Picture(mut frame)) => {
+                    frame.requested = Instant::now();
+                    Some(frame)
+                }
+                _ => None,
+            };
+        }
+        if let Some(Timing::Legacy(at)) = redraw && at > Instant::now() {
             self.next_redraw = at;
             return;
         }

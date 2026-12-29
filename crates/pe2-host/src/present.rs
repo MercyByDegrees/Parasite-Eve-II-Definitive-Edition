@@ -136,6 +136,8 @@ enum Source {
 }
 
 pub struct Presenter {
+    pub(crate) pending: Option<crate::video::Picture>,
+    clock: crate::video::Clock,
     gfx: &'static Gfx,
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
@@ -340,6 +342,8 @@ impl Presenter {
             })
             .create_view(&Default::default());
         Some(Presenter {
+            pending: None,
+            clock: Default::default(),
             gfx,
             surface,
             config,
@@ -379,6 +383,7 @@ impl Presenter {
 
     /// Draws the latched picture, letterboxed; false while there is none.
     pub fn present(&mut self) -> bool {
+        let timing = self.pending.take();
         // The Divergent Evolution splash before the game starts.
         if let Some(level) = crate::splash::level()
             && let Some((picture, w, h)) = crate::splash::picture()
@@ -406,7 +411,7 @@ impl Presenter {
             drop(ui);
             drop(front);
             let bind = self.card.as_ref().unwrap().2.clone();
-            self.draw(&bind, Source::Card, size);
+            self.draw(&bind, Source::Card, size, timing);
             return true;
         }
         let Some((fw, fh)) = crate::runtime::gpu::snapshot(&mut self.pixels) else { return false };
@@ -446,7 +451,7 @@ impl Presenter {
             wgpu::Extent3d { width: fw, height: fh, depth_or_array_layers: 1 },
         );
         let bind = bind.clone();
-        self.draw(&bind, source, (fw, fh));
+        self.draw(&bind, source, (fw, fh), None);
     }
 
     fn bind(&self, view: &wgpu::TextureView, ui: Option<&wgpu::TextureView>) -> wgpu::BindGroup {
@@ -468,7 +473,8 @@ impl Presenter {
 
     /// Draws the picture bound by `bind`, `size` texels, letterboxed, and
     /// presents it.
-    fn draw(&mut self, bind: &wgpu::BindGroup, source: Source, size: (u32, u32)) {
+    fn draw(&mut self, bind: &wgpu::BindGroup, source: Source, size: (u32, u32),
+            timing: Option<crate::video::Picture>) {
         let gfx = self.gfx;
         let card = source == Source::Card;
         // A mod's movie takes the place of the game's picture: whole
@@ -535,6 +541,8 @@ impl Presenter {
             }
         }
         gfx.queue.submit([encoder.finish()]);
+        // Wait only after submission, with no game or front-buffer locks held.
+        self.clock.before_present(timing);
         gfx.queue.present(target);
         crate::video::delivery_trace();
         if SHOT_REQUEST.swap(false, std::sync::atomic::Ordering::SeqCst) {
