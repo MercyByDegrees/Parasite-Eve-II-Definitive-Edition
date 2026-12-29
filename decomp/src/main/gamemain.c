@@ -642,7 +642,15 @@ static void _gameMainRunLoop(void)
         }
 
         // Apply the request to the next image crop and both centered draw origins.
-        pendingShakeY                   = gDisplayState.shakeY;
+        pendingShakeY = gDisplayState.shakeY;
+#ifdef PC_PORT
+        // In wide HD views, shift the composed scene instead. Keep the
+        // original room transfer and draw origins aligned for all layers.
+        extern int pc_defer_shake(int dy);
+        if (pc_defer_shake(pendingShakeY)) {
+            pendingShakeY = 0;
+        }
+#endif
         gDisplayState.vramYOffset       = pendingShakeY;
         gDisplayState.drawEnv[0].ofs[1] = pendingShakeY + GAME_MAIN_FRAMEBUFFER_HALF_HEIGHT / 2;
         gDisplayState.drawEnv[1].ofs[1] = pendingShakeY + GAME_MAIN_FRAMEBUFFER_HALF_HEIGHT + GAME_MAIN_FRAMEBUFFER_HALF_HEIGHT / 2 + GAME_MAIN_FRAMEBUFFER_VERTICAL_GAP;

@@ -465,14 +465,15 @@ impl Presenter {
         let whole = whole && !movie;
         // Wide when the frame was drawn so (the game in the field): else the
         // picture stays 4:3, in the middle.
-        let wide = card && !movie && crate::runtime::gpu::front_wide();
+        let (framed, shake) = crate::runtime::gpu::front_framing();
+        let wide = card && !movie && framed;
         // A sixth of the way each frame: about a quarter of a second.
         let wanted = if wide { look_wanted() } else { 0.0 };
         self.look += (wanted - self.look) / 6.0;
         if (wanted - self.look).abs() < 0.002 {
             self.look = wanted;
         }
-        let crop = crop_params(cropped, wide, self.look);
+        let crop = scene_crop(cropped, wide, self.look, shake);
         if crop != self.crop_now {
             gfx.queue.write_buffer(&self.crop, 0, &crop.map(f32::to_le_bytes).concat());
             self.crop_now = crop;
@@ -754,12 +755,15 @@ fn crop_for(ratio: &str) -> Option<Crop> {
 
 /// The visible fraction of the scene's height also centers the full 4:3 HUD.
 /// Always composite a latched UI layer, even on the first frame back at 4:3.
-fn crop_params(cropped: Option<Crop>, wide: bool, look: f32) -> [f32; 4] {
+fn scene_crop(cropped: Option<Crop>, wide: bool, look: f32, shake: i32) -> [f32; 4] {
     let ui = if wide { 1.0 } else { 0.0 };
     let Some(c) = cropped else { return [1.0, 0.0, ui, 0.0] };
     let part = (4.0 * c.height as f32) / (3.0 * c.width as f32);
     let y = (c.y - look * 0.5).clamp(0.0, 1.0);
-    [part, (1.0 - part) * y, ui, 0.0]
+    // A positive game offset moves geometry down, so sample higher up.
+    // Only the scene samples this origin. Never change zoom or HUD UVs.
+    let dy = if wide { shake as f32 / 240.0 } else { 0.0 };
+    [part, ((1.0 - part) * y - dy).clamp(0.0, 1.0 - part), ui, 0.0]
 }
 
 /// Whole multiples of the picture: PE2_INTEGER_SCALING, else the setting
@@ -787,23 +791,42 @@ fn bytemuck_u32(words: &[u32]) -> &[u8] {
 
 #[cfg(test)]
 mod tests {
-    use super::{crop_for, crop_params, fit, viewport};
+    use super::{crop_for, scene_crop, fit, viewport};
+
+    #[test]
+    fn shake_translates_only_the_scene_at_constant_scale() {
+        for name in ["3:2", "16:10", "5:3", "16:9"] {
+            let c = crop_for(name);
+            let still = scene_crop(c, true, 0.0, 0);
+            for dy in -8..=8 {
+                let moved = scene_crop(c, true, 0.0, dy);
+                assert_eq!(moved[0], still[0]);
+                assert_eq!(moved[2..], still[2..]);
+                assert!(((still[1] - moved[1]) * 240.0 - dy as f32).abs() < 0.0001);
+                assert_eq!(scene_crop(c, false, 0.0, dy), scene_crop(c, false, 0.0, 0));
+                for look in [-1.0, 1.0] {
+                    let [scale, top, ..] = scene_crop(c, true, look, dy);
+                    assert!((0.0..=1.0 - scale).contains(&top));
+                }
+            }
+        }
+    }
 
     #[test]
     fn field_framing_keeps_the_hud_whole_and_centered() {
         assert!(crop_for("4:3").is_none());
-        assert_eq!(crop_params(None, false, 0.0), [1.0, 0.0, 0.0, 0.0]);
-        assert_eq!(crop_params(None, true, 1.0), [1.0, 0.0, 1.0, 0.0]);
+        assert_eq!(scene_crop(None, false, 0.0, 0), [1.0, 0.0, 0.0, 0.0]);
+        assert_eq!(scene_crop(None, true, 1.0, 0), [1.0, 0.0, 1.0, 0.0]);
         for (&name, width) in crate::settings::ASPECT_RATIOS[1..].iter().zip([1620, 1728, 1800, 1920]) {
             let c = crop_for(name).unwrap();
             assert_eq!(fit(1920, 1080, c.width, c.height), (width, 1080));
-            let [part, top, split, _] = crop_params(Some(c), true, 0.0);
+            let [part, top, split, _] = scene_crop(Some(c), true, 0.0, 0);
             assert!((part * width as f32 - 1440.0).abs() < 0.001);
             assert_eq!(top, (1.0 - part) * 0.5);
             assert_eq!(split, 1.0);
-            assert_eq!(crop_params(Some(c), true, 1.0)[1], 0.0);
-            assert_eq!(crop_params(Some(c), true, -1.0)[1], 1.0 - part);
-            assert_eq!(crop_params(Some(c), false, 0.0)[2], 0.0);
+            assert_eq!(scene_crop(Some(c), true, 1.0, 0)[1], 0.0);
+            assert_eq!(scene_crop(Some(c), true, -1.0, 0)[1], 1.0 - part);
+            assert_eq!(scene_crop(Some(c), false, 0.0, 0)[2], 0.0);
         }
     }
 

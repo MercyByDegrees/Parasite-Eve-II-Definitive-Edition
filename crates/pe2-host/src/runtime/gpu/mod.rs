@@ -86,12 +86,13 @@ pub struct Gpu {
     /// Screen images a mod has a picture for that was not loaded yet when
     /// they came: replaced once it is (`apply_awaiting`).
     awaiting: Vec<Awaiting>,
-    /// The last list drew its interface apart from the scene (layers.rs):
-    /// the frame is shown wide.
     /// Where the framebuffer shown before the current one is: the one
     /// drawn into while the current one shows.
     other_frame: Option<(i32, i32)>,
+    /// The last list drew its interface apart from the scene (layers.rs).
     wide: bool,
+    /// Vertical camera displacement in native rows, by framebuffer.
+    shake: [i32; 2],
     /// The last screen images read back (their hash and pixels, most
     /// recent last), and screen images loaded that are the grey negative of
     /// one of them (by hash: that one's hash).
@@ -295,6 +296,7 @@ pub fn start() {
         awaiting: Vec::new(),
         other_frame: None,
         wide: false,
+        shake: [0; 2],
         movie_columns: None,
         screen_columns: None,
         held_columns:false,
@@ -996,6 +998,21 @@ pub extern "C" fn pcrt_DrawOTag(p: *const u32) {
             eprintln!("[gpudump] ---- DrawOTag 0x{:08X} ----", p as u32);
         }
         g.wide = layers::begin_list();
+        // This list draws the *next* frame. The currently visible buffer
+        // can still have the opposite displacement during rapid shaking.
+        let dy = NEXT_SHAKE.swap(0, std::sync::atomic::Ordering::Relaxed);
+        if let Some(slot) = shake_slot(g.state.area_y1) {
+            g.shake[slot] = if g.wide { dy } else { 0 };
+            if g.shake[slot] != 0 {
+                g.backdrop_moving = BACKDROP_MOVING_FRAMES;
+                static LAST_ROOM: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                if let Some(hash) = g.backdrop.0.or(g.backdrop.1)
+                    && LAST_ROOM.swap(hash, std::sync::atomic::Ordering::Relaxed) != hash
+                {
+                    eprintln!("[shake] composed room={hash:016x} buffer={} dy={dy}", g.state.area_y1);
+                }
+            }
+        }
         let mut node = p;
         let mut packets = 0;
         let mut words = Vec::with_capacity(16);
@@ -1216,6 +1233,26 @@ fn room_pixels(workspace: &[u16], strips: bool) -> std::borrow::Cow<'_, [u16]> {
         }
     }
     std::borrow::Cow::Owned(image)
+}
+
+static NEXT_SHAKE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+fn shake_slot(y: i32) -> Option<usize> {
+    match y {
+        0 => Some(0),
+        272 => Some(1),
+        _ => None,
+    }
+}
+
+/// Consume the game's next shake at presentation, after foreground matching
+/// and actor rendering. Native framing still uses the game's row transfer.
+#[unsafe(no_mangle)]
+pub extern "C" fn pc_defer_shake(dy: i32) -> i32 {
+    let defer = dy != 0 && crate::present::widescreen() && crate::mods::enabled();
+    // Replace even a request whose draw was skipped by the game.
+    NEXT_SHAKE.store(if defer { dy } else { 0 }, std::sync::atomic::Ordering::Relaxed);
+    i32::from(defer)
 }
 
 /// Called only for the game's intact room workspace, never arbitrary LoadImage
@@ -1636,6 +1673,7 @@ struct Front {
     /// Shown wide: the scene enlarged, the interface (HW_UI_FRONT) in a 4:3
     /// frame over it.
     wide: bool,
+    shake: i32,
     /// A mod's movie picture shown instead of the game's (mods::movies).
     movie: Option<std::sync::Arc<crate::mods::movies::Picture>>,
 }
@@ -1653,9 +1691,10 @@ pub static HW_FRONT: Mutex<Option<CardFront>> = Mutex::new(None);
 /// (layers.rs), the same size.
 pub static HW_UI_FRONT: Mutex<Option<CardFront>> = Mutex::new(None);
 
-/// Whether the picture is shown wide (see Front::wide).
-pub fn front_wide() -> bool {
-    FRONT.lock().unwrap().wide
+/// Read the framing and displacement of the same displayed frame.
+pub fn front_framing() -> (bool, i32) {
+    let f = FRONT.lock().unwrap();
+    (f.wide, f.shake)
 }
 
 /// New pictures latched so far: frames the game drew (the window title's
@@ -1695,6 +1734,7 @@ static FRONT: Mutex<Front> = Mutex::new(Front {
     rgb24: false,
     on_card: false,
     wide: false,
+    shake: 0,
     movie: None,
 });
 
@@ -1795,6 +1835,7 @@ pub fn latch() {
     f.vram.clear();
     f.on_card = false;
     f.wide = false;
+    f.shake = 0;
     f.movie = None;
     crate::mods::movies::tick(d.rgb24 && d.enabled);
     let kept = g.hw.take_frame();
@@ -1808,6 +1849,14 @@ pub fn latch() {
             latch_on_card(hw, &hw.target, shown.0, shown.1, w, h);
             f.on_card = true;
             f.wide = g.wide && latch_ui(hw, shown.0, shown.1, w, h);
+            if f.wide
+                && let Some(slot) = shake_slot(d.y as i32)
+            {
+                f.shake = g.shake[slot];
+                if trace("framing") {
+                    eprintln!("[frame-show] show={} dy={}", d.y, f.shake);
+                }
+            }
         }
         // The new frame was drawn into the other framebuffer, which the
         // game shows from the blank after next: the drawing area's.

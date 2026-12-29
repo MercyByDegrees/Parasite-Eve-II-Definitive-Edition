@@ -189,12 +189,11 @@ s32 pc_game_in_field(void)
     if (gDisplayState.pendingMode == DISPLAY_MODE_DESCRIPTOR) {
         return 1;
     }
-    // The direct map shortcut fades the live field, then a captured room.
-    // menuMapOpenTask switches to DRAW_CLEAR (no image) for the actual
-    // map. Only then is it safe to drop the field crop.
+    // The map shortcut holds the live strips for one flip before fading
+    // the captured room. Only DRAW_CLEAR (task only, no source) is the map.
     if (gDisplayState.pendingMode == DISPLAY_MODE_MAP) {
-        return (gDisplayState.control.flags.flipMode & DISPLAY_FLIP_MODE_MASK) == DISPLAY_FLIP_FULL ||
-               gDisplayState.control.flags.imageSource == DISPLAY_IMAGE_ROOM_SLOT;
+        return (gDisplayState.control.flags.flipMode & DISPLAY_FLIP_MODE_MASK) != DISPLAY_FLIP_TASK_ONLY ||
+               gDisplayState.control.flags.imageSource != DISPLAY_IMAGE_NONE;
     }
     if ((gDisplayState.pendingMode & DISPLAY_MODE_MENU_GROUP_MASK) == DISPLAY_MODE_GAME_MENU_GROUP) {
         return 1;
