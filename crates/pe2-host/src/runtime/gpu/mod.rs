@@ -74,7 +74,8 @@ pub struct Gpu {
     dump_out: Option<std::io::BufWriter<std::fs::File>>,
     /// The renderer on the graphics card.
     pub hw: Box<hw::Hw>,
-    /// Bumped by every access from the game; `latched` is its value when
+    /// Bumped by game accesses except offscreen movie staging during
+    /// deferred replay. `latched` is its value when
     /// the window's picture was last taken.
     generation: u64,
     latched: u64,
@@ -360,11 +361,16 @@ impl Gpu {
     }
 }
 
-fn with_gpu<R>(f: impl FnOnce(&mut Gpu) -> R) -> R {
+fn with_locked_gpu<R>(f: impl FnOnce(&mut Gpu) -> R) -> R {
     let mut g = GPU.lock().unwrap();
-    let g = g.as_mut().expect("gpu not started");
-    g.generation += 1;
-    f(g)
+    f(g.as_mut().expect("gpu not started"))
+}
+
+fn with_gpu<R>(f: impl FnOnce(&mut Gpu) -> R) -> R {
+    with_locked_gpu(|g| {
+        g.generation += 1;
+        f(g)
+    })
 }
 
 /// A PSX 24-bit bus address (as stored in ordering-table links) as a host
@@ -1317,6 +1323,16 @@ pub unsafe extern "C" fn pc_upload_shaken_room(workspace: *const u16, strips: i3
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pcrt_LoadImage(rect: *const Rect, p: *const u16) -> i32 {
+    load_image(rect, p, false)
+}
+
+/// Called only by the decoder's staged texture path in stream.c.
+#[unsafe(no_mangle)]
+pub extern "C" fn pc_stage_movie_column(rect: *const Rect, p: *const u16) {
+    load_image(rect, p, true);
+}
+
+fn load_image(rect: *const Rect, p: *const u16, staging: bool) -> i32 {
     let rc = read_rect(rect);
     // A screen image a mod's picture is still loading for (its file was
     // read just before, mods::file_read): waited for a moment, so the
@@ -1335,8 +1351,22 @@ pub extern "C" fn pcrt_LoadImage(rect: *const Rect, p: *const u16) -> i32 {
     let n = (i32::from(rc.w) * i32::from(rc.h)).max(0) as usize;
     // SAFETY: the game passes w*h pixels.
     let pixels = unsafe { std::slice::from_raw_parts(p, n) };
-    with_gpu(|g| {
+    with_locked_gpu(|g| {
         let (x0, y0, w, h) = (i32::from(rc.x), i32::from(rc.y), i32::from(rc.w), i32::from(rc.h));
+        // The decoder can stage water between native and spare blanks.
+        // Keep the real upload (including HD replacement) queued as usual.
+        // The later MoveImage or draw still supersedes the pending replay.
+        let offscreen = staging && w == 16 && h > 0 && x0 >= 0 && y0 >= 0
+            && x0 + w <= 1024 && y0 + h <= 512
+            && g.interp.as_ref().is_some_and(|i| i.deferred_left_of(x0 as u32 * g.hw.scale as u32));
+        if !offscreen {
+            g.generation += 1;
+        } else if option_env!("PE2_FOUNTAIN_TEST").is_some() && x0 == 384 {
+            static LAST: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+            if LAST.swap(h, std::sync::atomic::Ordering::Relaxed) != h {
+                eprintln!("[motion-clock] preserved pending frame during movie upload at ({x0},{y0}) {w}x{h}");
+            }
+        }
         if movie_backdrop(g, x0, y0, w, h, pixels) {
             g.vram.write_rect(x0, y0, w, h, pixels);
             return;

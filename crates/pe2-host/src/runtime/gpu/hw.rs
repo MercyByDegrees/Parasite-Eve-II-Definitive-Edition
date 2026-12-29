@@ -3089,11 +3089,21 @@ mod tests {
     #[test]
     #[ignore = "requires a GPU and split motion, run alone"]
     fn split_latch_handles_heavy_native_and_spare_blanks() {
+        check_split_latch(false);
+    }
+
+    #[test]
+    #[ignore = "requires a GPU and Windows split motion, run alone"]
+    fn split_latch_preserves_motion_during_movie_staging() {
+        check_split_latch(true);
+    }
+
+    fn check_split_latch(staging: bool) {
         use crate::runtime::{gpu, vsync::FIELD};
         use std::time::Instant;
         gpu::start();
         let mut count = 0;
-        for n in 0..121 {
+        for n in 0..=if staging { 121 } else { 120 } {
             {
                 let mut guard = gpu::GPU.lock().unwrap();
                 let g = guard.as_mut().unwrap();
@@ -3115,7 +3125,40 @@ mod tests {
             // Simulate reaching latch at the end of the native field.
             let spare = Instant::now();
             let native = gpu::latch(spare - FIELD);
+            if staging && n == 121 {
+                // A normal upload to the very same address, a visible
+                // column and presenting the texture all remain barriers.
+                let src = gpu::Rect::new(384, 256, 16, 32);
+                let data = [1u16; 16 * 32];
+                let generation = || gpu::GPU.lock().unwrap().as_ref().unwrap().generation;
+                let before = generation();
+                gpu::pcrt_LoadImage(&src, data.as_ptr());
+                assert_eq!(generation(), before + 1);
+                gpu::pc_stage_movie_column(&gpu::Rect::new(0, 0, 16, 32), data.as_ptr());
+                assert_eq!(generation(), before + 2);
+                gpu::pcrt_MoveImage(&src, 0, 0);
+                assert!(generation() > before + 2);
+                let cut = gpu::latch(spare);
+                assert!(!matches!(cut, Some(crate::video::Timing::Picture(p)) if p.midpoint));
+                break;
+            }
+            if staging && n % 2 == 0 {
+                // Alternate Fountain camera sizes. Verify the last word of
+                // each frame really arrives before the intervening blank.
+                let (w, h) = if n % 4 == 0 { (48, 32) } else { (176, 144) };
+                let strip = vec![n as u16 + 1; 16 * h as usize];
+                for x in (384..384 + w).step_by(16) {
+                    gpu::pc_stage_movie_column(&gpu::Rect::new(x, 256, 16, h), strip.as_ptr());
+                }
+                let guard = gpu::GPU.lock().unwrap();
+                let g = guard.as_ref().unwrap();
+                assert_eq!(g.generation, g.latched);
+                assert_eq!(g.vram.get(383 + i32::from(w), 255 + i32::from(h)), strip[0]);
+            }
             let midpoint = gpu::latch(spare);
+            if staging && n > 0 {
+                assert!(matches!(midpoint, Some(crate::video::Timing::Picture(p)) if p.midpoint));
+            }
             if let Some(crate::video::Timing::Picture(frame)) = native {
                 assert!(!frame.midpoint);
                 if let Some(crate::video::Timing::Picture(next)) = midpoint {

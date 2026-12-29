@@ -188,6 +188,15 @@ impl Interp {
         self.previous.clear();
     }
 
+    /// Both regions are in scaled card coordinates. Staging to their
+    /// right cannot overwrite either buffer of the pending frame.
+    pub fn deferred_left_of(&self, x: u32) -> bool {
+        self.deferred.as_ref().is_some_and(|d| {
+            let left = |(start, _, width, _): Region| start + width <= x;
+            left(d.shown) && left(d.region)
+        })
+    }
+
     pub fn cancel_deferred(&mut self) {
         if self.deferred.is_some() {
             // Neither the snapshot nor the vertex history advanced.

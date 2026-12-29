@@ -682,7 +682,17 @@ static void _streamCompleteDecodedFrame(void)
         stripBytes     = stagingStripWords * gStreamMovieHeightRows * 2;
         widthPixels    = gStreamMovieWidthPixels;
         for (stagingStripIndex = 0; (u32)stagingStripIndex < (widthPixels / FILE_SYSTEM_IMAGE_STRIP_WIDTH); stagingStripIndex++) {
-            LoadImage(stagingRect, stripPixels);
+#ifdef PC_PORT
+            // A texture upload prepares a later sprite or MoveImage. It does
+            // not itself present a frame to the host.
+            if (_gStreamMovieDisplayMode == STREAM_MOVIE_DISPLAY_TEXTURE) {
+                extern void pc_stage_movie_column(const RECT* rect, const u_long* pixels);
+                pc_stage_movie_column(stagingRect, stripPixels);
+            } else
+#endif
+            {
+                LoadImage(stagingRect, stripPixels);
+            }
             stagingRect->x += stagingStripWords;
             stripPixels     = (u_long*)((u8*)stripPixels + stripBytes);
         }
