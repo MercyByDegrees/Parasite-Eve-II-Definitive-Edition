@@ -92,7 +92,7 @@ Suggested starting settings for a Deck
 ## Controls
 
 PE2DE prefers XInput under Wine and Proton. Leave Steam Input enabled with a
-standard gamepad layout. Controllers should appear as **XInput controller 1**
+standard gamepad layout, including for a DualSense. Controllers should appear as **XInput controller 1**
 and so on in the launcher's **Controls** screen.
 
 | Deck control | PlayStation button |
@@ -145,5 +145,7 @@ HD Pack updates are separate. They need room for the old and new archives.
 
 [Report results](https://github.com/MercyByDegrees/Parasite-Eve-II-Divergent-Evolution/issues),
 good or bad, with your device, Linux distribution, Proton version, PE2DE
-version and graphics API. If the game started, attach `logs/pe2.log`. Check the
-log for personal paths first, and don't upload disc images or game files.
+version and graphics API. To collect `logs/pe2.log`, start the game with
+**Play** in the launcher. A direct `--play` run may leave an older log in
+place. Check the log for personal paths before attaching it and keep disc
+images and game files private.

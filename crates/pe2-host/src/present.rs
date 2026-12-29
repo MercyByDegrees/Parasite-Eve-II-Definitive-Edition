@@ -348,6 +348,12 @@ impl Presenter {
         if width == 0 || height == 0 {
             return;
         }
+        // Showing the window can repeat the initial size. Reconfiguring a
+        // live surface waits for the GPU, which can time out on software GL.
+        // Lost/outdated surfaces are still recovered in the draw path.
+        if !self.stale && (width, height) == (self.config.width, self.config.height) {
+            return;
+        }
         self.config.width = width;
         self.config.height = height;
         self.surface.configure(&self.gfx.device, &self.config);

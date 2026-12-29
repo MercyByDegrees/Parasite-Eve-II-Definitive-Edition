@@ -977,19 +977,23 @@ impl Launcher {
         } else {
             start_screen(matches!(launcher.checks[0], Some(Ok(()))), launcher.both_discs_ready(), crate::recomplauncher::managed())
         };
-        // Keep Setup open, with the detected pair still unsaved, so the
-        // player can review it and choose graphics before finishing.
-        if matches!(launcher.screen, Screen::Setup(0))
+        launcher.prefill_discs();
+        launcher
+    }
+
+    // Keep Setup open, with the detected pair still unsaved, so the
+    // player can review it and choose graphics before finishing.
+    fn prefill_discs(&mut self) {
+        if matches!(self.screen, Screen::Setup(0))
             && !crate::recomplauncher::managed()
-            && launcher.edit.discs.iter().all(|d| d.trim().is_empty())
+            && self.edit.discs.iter().all(|d| d.trim().is_empty())
             && let Some(pair) = discover_pair(crate::paths::user_dir(), |path| {
                 crate::disc::iso9660::pe2_disc(&disc_boot_name(path).ok()?)
             })
         {
-            launcher.edit.discs = pair;
-            launcher.recheck();
+            self.edit.discs = pair;
+            self.recheck();
         }
-        launcher
     }
 
     /// A controller button pressed: the Controls screen's catch, and a
@@ -2186,6 +2190,7 @@ impl eframe::App for Launcher {
             self.recheck();
             self.message = None;
             self.go(if self.saved_ready() { Screen::Main } else { Screen::Setup(0) });
+            self.prefill_discs();
         }
         // While a controller button is being caught, the controller is not
         // moving the focus.
@@ -2474,7 +2479,8 @@ pub fn run(discs: Option<[PathBuf; 2]>, prompt: Option<StartupPrompt>) -> ExitCo
             if std::fs::create_dir_all(&path).is_ok() {
                 let _ = std::fs::write(path.join("launcher-error.log"), &message);
             }
-            if std::env::var_os("PE2_LAUNCHER_SHOT").is_none() {
+            // A managed prompt or updater is waiting for the exit status.
+            if !offering && !crate::launcher_update::restarting() && std::env::var_os("PE2_LAUNCHER_SHOT").is_none() {
                 crate::show_error(&message);
             }
             ExitCode::FAILURE
