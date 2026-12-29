@@ -1361,6 +1361,7 @@ impl Launcher {
     fn picture(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
         let (f, e) = (&mut self.focus, &mut self.edit);
+        ui.spacing_mut().item_spacing.y = 7.0;
         let scales: Vec<(i64, String)> = (1..=8).map(|s| (s, format!("{s}x ({}x{})", 320 * s, 240 * s))).collect();
         f.choice(ui, lang.t("Internal Resolution", "Resolução interna"), &mut e.scale, &scales, true);
         // A size set by hand in pe2.toml stays among the choices.
@@ -1398,20 +1399,30 @@ impl Launcher {
             lang.t("Hide the mouse cursor in full screen", "Esconder o cursor do mouse em tela cheia"),
             true,
         );
+        ui.separator();
+        f.choice(ui, lang.t("Aspect ratio", "Proporção"), &mut e.aspect_ratio,
+            &crate::settings::ASPECT_RATIOS.map(|ratio| (ratio, ratio.to_owned())), true);
+        ui.weak(lang.t(
+            "Narrower ratios show more above and below, with side bars. Pan with the right stick or Page Up / Down. Menus and movies stay 4:3.",
+            "Proporções menores mostram mais em cima e embaixo, com barras laterais. Use o analógico direito ou Page Up / Down. Menus e vídeos ficam em 4:3.",
+        ));
     }
 
     fn enhancements(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
         let (f, e) = (&mut self.focus, &mut self.edit);
         let hi = e.scale > 1;
+        ui.spacing_mut().item_spacing.y = 7.0;
         let mut download = false;
         ui.horizontal(|ui| {
             ui.strong(lang.t("Presentation Style", "Estilo de apresentação"));
-            if self.hd_installed {
-                ui.colored_label(accent(ui), format!("HD Pack  ·  v{}", self.hd_version));
-            } else {
-                download = f.button(ui, lang.t("Download", "Baixar"), true);
-            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if self.hd_installed {
+                    ui.colored_label(accent(ui), format!("HD Pack  ·  v{}", self.hd_version));
+                } else {
+                    download = f.button(ui, lang.t("Download", "Baixar"), true);
+                }
+            });
         });
         f.choice(ui, "", &mut e.original_presentation, &[
             (false, "Divergent Evolution".to_owned()),
@@ -1427,12 +1438,6 @@ impl Launcher {
             lang.t("Enhanced backgrounds, models and maps.", "Cenários, modelos e mapas aprimorados.")
         });
         ui.add_space(5.);
-        f.choice(ui, lang.t("Aspect ratio", "Proporção"), &mut e.aspect_ratio,
-            &crate::settings::ASPECT_RATIOS.map(|ratio| (ratio, ratio.to_owned())), true);
-        ui.weak(lang.t(
-            "Narrower ratios show more above and below, with side bars. Pan with the right stick or Page Up / Down. Menus and movies stay 4:3.",
-            "Proporções menores mostram mais em cima e embaixo, com barras laterais. Use o analógico direito ou Page Up / Down. Menus e vídeos ficam em 4:3.",
-        ));
         ui.separator();
         f.checkbox(
             ui,
@@ -1594,23 +1599,24 @@ impl Launcher {
     /// The Enhancements tab groups the gameplay options.
     fn gameplay(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
-        ui.label(lang.t(
-            "These settings are also in the game's Option menu under Gameplay and Cheats.",
-            "Estes ajustes também estão em Opções, em Jogabilidade e Trapaças.",
-        ));
-        ui.add_space(8.0);
         ui.columns(2, |cols| {
             self.gameplay_card(&mut cols[0], 0);
             self.gameplay_card(&mut cols[1], 1);
+            let ui = &mut cols[0];
+            ui.add_space(10.0);
+            ui.label(lang.t(
+                "These settings are also in the game's Option menu under Gameplay and Cheats.",
+                "Estes ajustes também estão em Opções, em Jogabilidade e Trapaças.",
+            ));
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new(lang.t(
+                    "Full inventory to the box needs unified item boxes.",
+                    "Inventário cheio vai pro baú precisa dos baús unificados.",
+                ))
+                .weak(),
+            );
         });
-        ui.add_space(6.0);
-        ui.label(
-            egui::RichText::new(lang.t(
-                "Full inventory to the box needs unified item boxes.",
-                "Inventário cheio vai pro baú precisa dos baús unificados.",
-            ))
-            .weak(),
-        );
     }
 
     /// GAMEPLAY_CARDS' group `n`, including reward selectors for Cheats.
@@ -1619,6 +1625,7 @@ impl Launcher {
         let first: usize = GAMEPLAY_CARDS[..n].iter().map(|c| c.2).sum();
         let (en, pt, count) = GAMEPLAY_CARDS[n];
         card(ui, lang.t(en, pt), |ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
             for (i, &(_, en, pt)) in GAMEPLAY.iter().enumerate().skip(first).take(count) {
                 self.focus.checkbox(ui, &mut self.edit.gameplay[i], lang.t(en, pt), true);
             }
