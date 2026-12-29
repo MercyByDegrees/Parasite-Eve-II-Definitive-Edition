@@ -109,6 +109,31 @@ pub fn installed() -> bool {
 pub fn installed_version() -> String {
     current().version()
 }
+
+// Read the newly activated pack, even in Original mode. A process-wide
+// artwork mount would retain the old archive and interfere with updates.
+pub(crate) fn highlights(version: &str) -> Option<String> {
+    let release = current();
+    if release.version() != version {
+        return None;
+    }
+    let (mut zip, manifest) = index(&release.installed_path(crate::paths::user_dir()), &release).ok()?;
+    read_highlights(&mut zip, &manifest, version)
+}
+
+fn read_highlights(zip: &mut Archive, manifest: &str, version: &str) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let (items, _) = assets(Some(zip), manifest, &format!("PE2DE-HD\t{version}\n")).ok()?;
+    let item = items.iter().find(|a| a.path == Path::new("launcher/highlights.toml"))?;
+    if item.size > 16384 {
+        return None;
+    }
+    let mut text = String::new();
+    zip.by_index_with_options(item.index, zip::read::ZipReadOptions::new().enforce_header_consistency(true))
+        .ok()?.take(item.size + 1).read_to_string(&mut text).ok()?;
+    (text.len() as u64 == item.size && format!("{:x}", Sha256::digest(text.as_bytes())) == item.hash)
+        .then_some(text)
+}
 pub fn release_size() -> u64 {
     current().size
 }

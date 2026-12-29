@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 const KEY: &[u8; 32] = include_bytes!("launcher-public.ed25519");
-pub const VERSION: &str = "1.1.8";
+pub const VERSION: &str = "1.1.9";
 const GITHUB: &str = "https://github.com/MercyByDegrees/Parasite-Eve-II-Divergent-Evolution/releases";
 const SITE: &str = "https://pe2de.com/updates";
 const ASSET: &str = "PE2DE-windows-x86";
@@ -29,7 +29,7 @@ pub struct Offer {
     hash: String,
     record: Vec<u8>,
 }
-fn version(v: &str) -> Option<[u32; 3]> {
+pub(crate) fn version(v: &str) -> Option<[u32; 3]> {
     let digits: [u32; 3] = v.split('.').map(str::parse).collect::<Result<Vec<_>, _>>().ok()?.try_into().ok()?;
     (display(digits) == v).then_some(digits)
 }
@@ -268,6 +268,9 @@ pub fn ready() {
 }
 fn stage_name(s: &str) -> bool {
     s.strip_prefix("stage-").is_some_and(|v| v.parse::<u128>().is_ok())
+}
+pub(crate) fn restarting() -> bool {
+    !crate::recomplauncher::managed() && std::env::var(READY).is_ok_and(|s| stage_name(&s))
 }
 fn apply(parent: u32) -> io::Result<()> {
     use windows_sys::Win32::{

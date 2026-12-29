@@ -137,7 +137,6 @@ impl Launcher {
     /// Direct starts have no launcher menu to go back to. Continue only on
     /// Play or after a verified install. A failed or paused job stays here.
     pub(super) fn offer_screen(&mut self, ui: &mut egui::Ui) {
-        self.install_finished();
         let lang = self.lang();
         if self.hd_installed && self.install_status.as_ref().is_some_and(Result::is_ok) {
             self.finish_offer(ui.ctx());
@@ -215,7 +214,6 @@ impl Launcher {
     }
 
     pub(super) fn update_screen(&mut self, ui: &mut egui::Ui) {
-        self.install_finished();
         let lang = self.lang();
         ui.heading("HD Pack");
         ui.add_space(12.);
@@ -321,9 +319,13 @@ impl Launcher {
             self.menu_focus = 0;
         }
         let failed_verify = result.is_err() && self.hd_progress.as_ref().is_some_and(|p| p.operation == Operation::Verify);
+        let installed = result.is_ok() && self.hd_progress.as_ref().is_some_and(|p| p.operation != Operation::Verify);
         self.hd_progress = None;
         self.hd_installed = !failed_verify && crate::pack_store::installed();
         self.hd_version = crate::pack_store::installed_version();
+        if installed && self.hd_installed {
+            self.news.pack_installed(&self.hd_version, self.edit.language);
+        }
         self.saved_download = crate::pack_store::saved_bytes(self.pack_update.as_ref());
         self.install_status = Some(result);
         self.focus.reset();

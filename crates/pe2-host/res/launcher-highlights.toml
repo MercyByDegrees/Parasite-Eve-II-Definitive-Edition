@@ -1,0 +1,41 @@
+en = [
+  "See all 15 save slots at once when saving or loading.",
+  "Choose from five aspect ratios and switch between original and enhanced graphics.",
+  "All 11 cheat settings are now in the launcher.",
+]
+
+pt = [
+  "Veja os 15 espaços de uma vez ao salvar ou carregar.",
+  "Escolha entre cinco proporções de tela e alterne entre gráficos originais e aprimorados.",
+  "Os 11 ajustes de trapaças estão no inicializador.",
+]
+
+fr = [
+  "Affichez les 15 emplacements de sauvegarde à la fois.",
+  "Choisissez parmi cinq formats et passez des graphismes originaux aux graphismes améliorés.",
+  "Les 11 options de triche sont dans le lanceur.",
+]
+
+es = [
+  "Ve las 15 ranuras a la vez al guardar o cargar.",
+  "Elige entre cinco formatos de pantalla y alterna entre gráficos originales y mejorados.",
+  "Las 11 opciones de trucos están en el lanzador.",
+]
+
+de = [
+  "Beim Speichern und Laden siehst du alle 15 Plätze.",
+  "Wähle aus fünf Bildformaten und wechsle zwischen Originalgrafik und verbesserter Grafik.",
+  "Alle 11 Cheat-Optionen sind jetzt im Launcher.",
+]
+
+it = [
+  "Vedi tutti i 15 slot quando salvi o carichi una partita.",
+  "Scegli tra cinque formati e passa dalla grafica originale a quella migliorata.",
+  "Tutte le 11 opzioni dei trucchi sono nel launcher.",
+]
+
+zh = [
+  "存档和读档时可同时查看全部 15 个存档位。",
+  "可选择五种画面比例，并在原版和增强版画面之间切换。",
+  "启动器中现已提供全部 11 项作弊设置。",
+]

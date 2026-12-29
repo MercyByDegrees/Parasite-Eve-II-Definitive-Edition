@@ -23,6 +23,7 @@ use eframe::egui;
 mod controllers;
 mod cover;
 mod drag;
+pub(crate) mod news;
 mod pack;
 mod ra_ui;
 pub(crate) use ra_ui::needs_sign_in;
@@ -807,6 +808,8 @@ struct Launcher {
     hd_version: String,
     saved_download: u64,
     install_status: Option<Result<String, String>>,
+    news: news::Updates,
+    news_only: bool,
 }
 
 /// The pe2.toml name of a key egui reports ("A" -> "KeyA", "Num1" ->
@@ -855,6 +858,10 @@ impl Launcher {
         }
         let offering = prompt.is_some();
         let sign_in = matches!(prompt, Some(StartupPrompt::SignIn));
+        let news_only = matches!(prompt, Some(StartupPrompt::News));
+        let hd_installed = crate::pack_store::installed();
+        let hd_version = crate::pack_store::installed_version();
+        let news = news::Updates::load(hd_installed.then_some(hd_version.as_str()), saved.language);
         let pack_update = match prompt {
             Some(StartupPrompt::Update(release)) => Some(release),
             _ => None,
@@ -901,8 +908,10 @@ impl Launcher {
             saved_download: crate::pack_store::saved_bytes(pack_update.as_ref()),
             pack_update,
             saved_disc_ready: false,
-            hd_installed: crate::pack_store::installed(),
-            hd_version: crate::pack_store::installed_version(),
+            hd_installed,
+            hd_version,
+            news,
+            news_only,
             install_status: None,
         };
         launcher.recheck();
@@ -1494,7 +1503,6 @@ impl Launcher {
 
     fn setup_screen(&mut self, ui: &mut egui::Ui, step: u8) {
         let lang = self.lang();
-        self.install_finished();
         self.setup_header(ui, step);
         ui.add_space(10.0);
         match step {
@@ -1992,7 +2000,7 @@ impl eframe::App for Launcher {
         // The keyboard moves the focus too on the other screens, unless a
         // text field is being typed in or a key is being caught.
         let typing = ctx.memory(|m| m.focused().is_some());
-        if self.screen != Screen::Main && self.capture.is_none() && !typing {
+        if self.news.pending() || (self.screen != Screen::Main && self.capture.is_none() && !typing) {
             raw.events.retain(|ev| {
                 let egui::Event::Key { key, pressed: true, modifiers, .. } = ev else { return true };
                 let nav = match key {
@@ -2073,6 +2081,17 @@ impl eframe::App for Launcher {
         let full = ui.max_rect();
         // Keep reading the controllers, and the game's start.
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+        self.install_finished();
+        if self.news.pending() {
+            self.news_screen(ui);
+            crate::launcher_update::ready();
+            self.debug_shot(&ctx);
+            return;
+        }
+        if self.news_only {
+            self.finish_startup(&ctx, 0);
+            return;
+        }
         if let Some(e) = self.launch_error.lock().unwrap().take() {
             self.message = Some(e);
         }

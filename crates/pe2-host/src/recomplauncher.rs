@@ -98,6 +98,7 @@ fn prompt_command(exe: PathBuf) -> std::process::Command {
 }
 
 pub enum StartupPrompt {
+    News,
     Install,
     Update(crate::pack_store::Release),
     SignIn,
@@ -118,13 +119,15 @@ fn offer(
 
 pub fn pack_check(discs: [PathBuf; 2]) -> std::process::ExitCode {
     use crate::pack_store;
+    let installed = pack_store::installed();
     let prompt = offer(
-        pack_store::installed(),
+        installed,
         crate::config::get().original_presentation(),
         pack_store::check_installed,
         std::time::Duration::from_secs(3),
     )
-    .or_else(|| crate::launcher::needs_sign_in().then_some(StartupPrompt::SignIn));
+    .or_else(|| crate::launcher::needs_sign_in().then_some(StartupPrompt::SignIn))
+    .or_else(|| crate::launcher::news::managed_pending(installed).then_some(StartupPrompt::News));
     let Some(prompt) = prompt else { return std::process::ExitCode::SUCCESS };
     let result = crate::launcher::run(Some(discs), Some(prompt));
     crate::dualsense::rumble::shutdown();
