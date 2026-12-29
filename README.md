@@ -2,7 +2,7 @@
 
 **Parasite Eve II: Divergent Evolution** is a fan-made native PC port (recompilation) of the original PlayStation release of *Parasite Eve II* (1999), built upon Snaity’s PE2PC and the decompilation work of GabeRealB and its contributors.
 
-Divergent Evolution expands upon this foundation with restored HD environments, enhanced character and creature textures, redrawn maps, modern controller support, and optional quality-of-life improvements while preserving the atmosphere and gameplay of the original.
+Divergent Evolution expands upon this foundation with restored HD environments, enhanced character and creature textures, redrawn maps, better modern controller support, and optional quality-of-life improvements while preserving the atmosphere and gameplay of the original.
 
 The game runs natively on Windows without an emulator and requires both original US PlayStation disc images.
 
@@ -18,7 +18,7 @@ The game runs natively on Windows without an emulator and requires both original
   <a href="#credits">Credits</a>
 </p>
 
-**Parasite Eve II: Divergent Evolution** is an unofficial Windows project built on [PE2PC](UPSTREAM.md). Our aim is to keep the game we remember playing on PlayStation, right down to the way a fixed camera hides what’s around the corner. We’re bringing the artwork into sharper focus and cutting the wait between shots.
+**Parasite Eve II: Divergent Evolution** is an unofficial Windows project built on [PE2PC](UPSTREAM.md). Our aim is to keep the game we remember playing on PlayStation, with a modernized focus.
 
 Aya’s story, the original combat, puzzles and single-player progression guide every decision. We won’t add co-op, character swapping or new special modes.
 
@@ -35,7 +35,7 @@ The launcher checks for pack and launcher updates separately. **Update pack** re
 
 If you updated through the standalone launcher and later want to import the game into a library, extract the full Windows ZIP into a separate folder. Keep `recomplauncher.json` beside `PE2DE.exe` for library setup. The standalone updater can omit that file for compatibility with older versions.
 
-## Play through RecompLauncher or Quiver
+## Play through RecompLauncher or Quiver (Pending Approval)
 
 The same Windows ZIP works standalone and in both libraries. For a local Quiver import, point it at `PE2DE.exe`. Leave **Open the app’s own launcher first** enabled for the Shelter menu. Turn it off for direct play. If Quiver supplies no disc paths, complete PE2DE Setup once with both US discs. Direct play uses that saved pair and returns to Setup if either disc moves. Library launches keep their own data folder and leave executable updates to the library. For a manually added program, update the files yourself.
 
