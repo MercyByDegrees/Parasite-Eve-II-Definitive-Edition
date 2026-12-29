@@ -25,6 +25,13 @@
 #ifdef PC_PORT
 #include "main/fs.h"
 #include "main/pc_cut.h"
+// A command's completion can fire before the next SDK call on the host.
+// Publish the command, callback and read state together. These guards nest
+// with SDK guards and never wait for completion or change the game's mask.
+extern void pc_irq_enter(void);
+extern void pc_irq_leave(void);
+#define FS_ARM_BEGIN() pc_irq_enter()
+#define FS_ARM_END() pc_irq_leave()
 static inline void pcCutReaderInstalled(void)
 {
     extern void pc_cut_ready(CdCmdEntry*);
@@ -34,6 +41,9 @@ static inline void pcCutReaderInstalled(void)
         (q->readIdx + 1) % ARRAY_SIZE(q->entries) == q->writeIdx && pcCutSafe(q))
         pc_cut_ready(entry);
 }
+#else
+#define FS_ARM_BEGIN() ((void)0)
+#define FS_ARM_END() ((void)0)
 #endif
 
 /// Where one folder of a stage CDF starts, as the loader keeps it.
@@ -1164,6 +1174,7 @@ static inline void _fsStartPayloadRead(s32 startSector, s32 endSector, void* des
     _gFsPayloadEndSector  = endSector;
     gFsPayloadWriteCursor = destination;
     gFsCdProgressVBlank   = VSync(-1);
+    FS_ARM_BEGIN();
     if (_gFsPreparedSeekSector == startSector) {
         CdControlF(CdlReadN, NULL);
         CdReadyCallback(_fsPayloadReadStartedCallback);
@@ -1174,6 +1185,7 @@ static inline void _fsStartPayloadRead(s32 startSector, s32 endSector, void* des
         CdSyncCallback(_fsPayloadReadStartedCallback);
         _gFsPreparedSeekSector = FILE_SYSTEM_SECTOR_UNSET;
     }
+    FS_ARM_END();
 }
 
 void fsStartStageFolderListRead(s32 stageIndex)
@@ -1528,9 +1540,11 @@ static inline void _fsStartScannedStage0HeaderRead(void)
     // Publish the expected absolute sector before enabling its ready callback.
     gFsNextReadSector = _gFsStage0HeaderSector;
     CdIntToPos(_gFsStage0HeaderSector, &headerLocation);
+    FS_ARM_BEGIN();
     CdControlF(CdlReadN, &headerLocation.minute);
     CdReadyCallback(_fsStage0HeaderReadyCallback);
     gFsCdProgressVBlank = VSync(FILE_SYSTEM_VSYNC_QUERY_COUNTER);
+    FS_ARM_END();
 }
 
 void fsScanIsoDirectory(s32 bootMode)
@@ -2038,12 +2052,14 @@ void fsResumeRequestedRead(void)
     }
 
     CdIntToPos(gFsNextReadSector, &readLocation);
+    FS_ARM_BEGIN();
     CdControlF(CdlReadN, &readLocation.minute);
     if (gFsCdOperationStatus == FILE_SYSTEM_CD_OPERATION_RESUME_CHUNK) {
         CdSyncCallback(_fsReadNSyncCallback);
         gFsCdProgressVBlank   = VSync(-1);
         gFsCdOperationStatus += 1;
     }
+    FS_ARM_END();
 }
 
 u8 cdSyncWaitForDiscSwap(void)
@@ -2128,6 +2144,7 @@ static void _fsStartFileRead(s32 absoluteSector)
     _gFsChunkEndMarker   = FILE_SYSTEM_CHUNK_LAST;
     gFsNextReadSector    = absoluteSector;
     gFsCdProgressVBlank  = VSync(-1);
+    FS_ARM_BEGIN();
     if (_gFsPreparedSeekSector == absoluteSector) {
         _gFsPreparedSeekSector = FILE_SYSTEM_SECTOR_UNSET;
         _gFsReadingPayload     = false;
@@ -2142,6 +2159,7 @@ static void _fsStartFileRead(s32 absoluteSector)
         CdControlF(CdlReadN, &readLocation.minute);
         CdSyncCallback(_fsReadNSyncCallback);
     }
+    FS_ARM_END();
 }
 
 void cdSyncWaitForReadableDisc(s8 includeSectorHeader)
@@ -2188,9 +2206,11 @@ static void _fsSeekToSector(s32 absoluteSector)
 
     _gFsPreparedSeekSector = absoluteSector;
     CdIntToPos(absoluteSector, &seekLocation);
+    FS_ARM_BEGIN();
     CdControlF(CdlSeekL, &seekLocation.minute);
     CdSyncCallback(_fsSeekSyncCallback);
     gFsCdProgressVBlank = VSync(-1);
+    FS_ARM_END();
 }
 
 void fsInitFolderTable(s32 unusedStageIndex)
@@ -2233,9 +2253,11 @@ void fsStartStage0HeaderRead(void)
     // Publish the expected sector before enabling its ready callback.
     gFsNextReadSector = _gFsStage0HeaderSector;
     CdIntToPos(_gFsStage0HeaderSector, &headerLocation);
+    FS_ARM_BEGIN();
     CdControlF(CdlReadN, &headerLocation.minute);
     CdReadyCallback(_fsStage0HeaderReadyCallback);
     gFsCdProgressVBlank = VSync(-1);
+    FS_ARM_END();
 }
 
 /// Selects sector processing after a chunk or sound-bank ReadN command starts.
@@ -2357,6 +2379,10 @@ void fsAbortTimedOutOperation(void)
         return;
     }
 
+#ifdef PC_PORT
+    printf("[fs] read timeout at sector %d after %d blanks, status %d\n",
+           gFsNextReadSector, VSync(-1) - gFsCdProgressVBlank, gFsCdOperationStatus);
+#endif
     gFsCdProgressVBlank  = VSync(-1);
     gFsCdOperationStatus = FILE_SYSTEM_CD_OPERATION_RESTART_REQUEST;
     CdFlush();

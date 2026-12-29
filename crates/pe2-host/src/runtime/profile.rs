@@ -251,7 +251,7 @@ fn cpu_monitor() {
                 ms(BLOCKED_NS.swap(0, Relaxed)),
                 ms(HANDLER_NS.swap(0, Relaxed))
             );
-            use super::gpu::hw::{DRAWS, FLUSHES, PASSES, SYNCED, VERTICES, VRAM_SENT};
+            use super::gpu::hw::{CAPTURE_SNAPSHOTS, DRAWS, FLUSHES, PASSES, SCRATCH_COPIES, SYNCED, VERTICES, VRAM_SENT};
             use super::gpu::{EXACT_VERTICES, POLY_VERTICES};
             let (all, exact) = (POLY_VERTICES.swap(0, Relaxed), EXACT_VERTICES.swap(0, Relaxed));
             if all > 0 {
@@ -270,6 +270,8 @@ fn cpu_monitor() {
                 DRAWS.swap(0, Relaxed) as f64 / wall,
                 VERTICES.swap(0, Relaxed) as f64 / wall
             );
+            eprintln!("[cpu]   capture snapshots recorded {:.1}/s, scratch copies including replay {:.1}/s",
+                CAPTURE_SNAPSHOTS.swap(0, Relaxed) as f64 / wall, SCRATCH_COPIES.swap(0, Relaxed) as f64 / wall);
             // The window title's frame rate: new pictures and, with frame
             // interpolation, the ones in between.
             static SHOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

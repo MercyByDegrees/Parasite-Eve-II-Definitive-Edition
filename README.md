@@ -55,7 +55,7 @@ For manual verification, repair or other settings, choose **Game Settings → St
 
 - **Faster camera cuts.** As Aya moves, the game preloads nearby HD backgrounds and caches them at display size. That gives the next shot a head start even on your first trip through a room.
 - **Faster doors.** The next room can load while the door sound plays. Both speed options let the PC skip PlayStation-era CPU, disc and image decoding delays during loading. Timed scenes keep their pacing so the action stays in sync with the music, including the Brahman intro.
-- **HD artwork and menus.** The renderer supports replacement backgrounds, foregrounds, character and creature textures, and movies. The HD Pack also includes redrawn maps, key item renders, Parasite Energy icons and HUD elements. Pack 1.1.4 updates 41 images across Dryfield, the Shelter and the ARK, including foreground objects that previously appeared at their original resolution.
+- **HD artwork and menus.** The renderer supports replacement backgrounds, foregrounds, character and creature textures, and movies. The HD Pack also includes redrawn maps, key item renders, Parasite Energy icons and HUD elements. Pack 1.1.5 improves the Gantry bridge and corrects the doors and signs in Eve’s dream.
 - **Presentation Style.** Choose **Original** for the disc backgrounds, models and maps or **Divergent Evolution** for enhanced artwork in **Settings → Graphics → Enhancements**. The installed HD Pack version appears beside the selector. If the pack is missing, select **Download** or play with the original artwork. Switching styles keeps the pack installed. Use 2× or higher for full detail.
 - **Aspect ratio.** Choose **4:3**, **3:2**, **16:10**, **5:3** or **16:9** in Graphics or in the game's **Option → Video** menu. Narrower ratios show more of the field vertically, with side bars on a widescreen display. Use the right stick or Page Up / Page Down to pan. Menus and movies stay in 4:3.
 - **Cheats.** Settings → Enhancements includes the same eleven options as the game's Cheats menu, including Infinite HP, Infinite MP, Always critical, One-hit kills and EXP and BP multipliers.
@@ -144,7 +144,7 @@ Each background pair shows the same part of the same camera view, before and aft
 | --- | --- |
 | In progress | **More consistent upscaled scenes.** Check rooms from every angle and correct details that change between shots or between day and night. |
 | Planned | **Further improve FMV quality.** Refine the full-motion video sequences while preserving the original lighting and color. |
-| Experimental | **Linux and Steam Deck via Proton.** The Windows package supports disc detection and XInput under Wine. Steam and Deck testing is still needed. |
+| Experimental | **Linux via Proton.** Use the Windows ZIP. Tested on CachyOS with Proton-CachyOS and a Bluetooth DualSense. Steam client and Steam Deck testing is still needed. |
 | Exploring | **Optional voice acting for cutscenes.** Try voices in selected scenes while keeping the original text-only experience available. |
 
 ## Build on Windows

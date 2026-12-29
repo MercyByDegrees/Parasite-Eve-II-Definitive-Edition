@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use super::{call_psx, irq};
 
 /// NTSC field rate: 59.94 Hz.
-const FIELD: Duration = Duration::from_nanos(16_683_350);
+pub(super) const FIELD: Duration = Duration::from_nanos(16_683_350);
 /// NTSC horizontal line rate.
 const HSYNC_HZ: f64 = 15_734.264;
 
@@ -110,9 +110,9 @@ fn schedule_vblank(at: Instant) {
                 t.resumed_at = Instant::now();
             }
             // The game flips and draws in its callback: the frame is whole now.
-            super::gpu::latch();
+            let redraw = super::gpu::latch(at);
             crate::ra::vblank();
-            crate::video::vblank();
+            crate::video::vblank(redraw);
         }),
     );
 }

@@ -51,16 +51,17 @@ fn key_to_button(key: KeyCode) -> Option<u16> {
 const FRAME: Duration = Duration::from_millis(100);
 
 /// Wakes the window's event loop from other threads.
-static PROXY: std::sync::OnceLock<std::sync::Mutex<winit::event_loop::EventLoopProxy<()>>> = std::sync::OnceLock::new();
+type Redraw = Option<Instant>;
+static PROXY: std::sync::OnceLock<std::sync::Mutex<winit::event_loop::EventLoopProxy<Redraw>>> = std::sync::OnceLock::new();
 
 /// Each vertical blank, after the picture is latched: the window shows it
 /// once, at the blank's pace. Drawing on a timer of its own instead drifts
 /// against the blanks, showing some pictures twice and skipping others,
 /// which shows at 60 distinct pictures a second (frame interpolation) as
 /// hitches and jumps.
-pub fn vblank() {
+pub fn vblank(redraw: Redraw) {
     if let Some(proxy) = PROXY.get() {
-        let _ = proxy.lock().unwrap().send_event(());
+        let _ = proxy.lock().unwrap().send_event(redraw);
     }
 }
 
@@ -120,7 +121,7 @@ pub fn parse_size(text: &str) -> Option<(u32, u32)> {
     (ok(w) && ok(h)).then_some((w, h))
 }
 
-impl ApplicationHandler for App {
+impl ApplicationHandler<Redraw> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
@@ -246,7 +247,7 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: ()) {
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, redraw: Redraw) {
         // Hidden until its first picture: Windows does not paint a hidden
         // window, so it is drawn here, then shown.
         if let Some(w) = &self.window
@@ -257,10 +258,17 @@ impl ApplicationHandler for App {
             }
             return;
         }
+        present_trace();
+        // A cheap spare blank may finish close behind a heavy native blank.
+        // Leave the IRQ thread free and let the existing window timer space
+        // the pictures. A newer blank always supersedes this deadline.
+        if let Some(at) = redraw && at > Instant::now() {
+            self.next_redraw = at;
+            return;
+        }
         if let Some(w) = &self.window {
             w.request_redraw();
         }
-        present_trace();
         self.next_redraw = Instant::now() + FRAME;
     }
 
@@ -290,6 +298,35 @@ impl ApplicationHandler for App {
             self.update_title(now);
         }
         event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_redraw));
+    }
+}
+
+// Count completed host presents separately from window wakeups and GPU
+// latches. Compositor scanout can still differ from all three.
+pub(crate) fn delivery_trace() {
+    if !crate::runtime::trace("motion") {
+        return;
+    }
+    static STATE: std::sync::Mutex<Option<(Instant, Instant, [u32; 4])>> = std::sync::Mutex::new(None);
+    let now = Instant::now();
+    let mut state = STATE.lock().unwrap();
+    let Some((start, last, bins)) = state.as_mut() else {
+        *state = Some((now, now, [0; 4]));
+        return;
+    };
+    let gap = now - *last;
+    *last = now;
+    let bin = match gap.as_micros() {
+        0..10_000 => 0,
+        10_000..21_000 => 1,
+        21_000..25_000 => 2,
+        _ => 3,
+    };
+    bins[bin] += 1;
+    if now - *start >= Duration::from_secs(5) {
+        eprintln!("[delivery] {:.2}/s, gaps <10/10-21/21-25/25+ ms {:?}",
+            bins.iter().sum::<u32>() as f64 / (now - *start).as_secs_f64(), bins);
+        *state = Some((now, now, [0; 4]));
     }
 }
 
@@ -567,7 +604,7 @@ pub fn start() {
     std::thread::Builder::new()
         .name("window".into())
         .spawn(|| {
-            let mut event_loop = EventLoop::builder().with_any_thread(true).build().expect("event loop");
+            let mut event_loop = EventLoop::<Redraw>::with_user_event().with_any_thread(true).build().expect("event loop");
             let _ = PROXY.set(std::sync::Mutex::new(event_loop.create_proxy()));
             let mut app = App {
                 window: None,

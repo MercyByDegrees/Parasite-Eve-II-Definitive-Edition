@@ -98,7 +98,7 @@ impl Controllers {
 
     /// Poll every backend even if a different pad is selected. Drain duplicate
     /// Sony events but handle them only through the native reader when live.
-    pub fn poll(&mut self, capturing: bool) -> (Vec<Button>, [f32; 2]) {
+    pub fn poll(&mut self, capturing: bool, active: bool) -> (Vec<Button>, [f32; 2]) {
         let mut native = dualsense::sample();
         let mut readings = Vec::new();
         if let Some(g) = &mut self.gilrs {
@@ -160,6 +160,9 @@ impl Controllers {
         }
         self.native = native;
         self.options = options(&self.pads, native.is_some());
+        if !active {
+            return (Vec::new(), [0.0; 2]);
+        }
         let connected = |name: &str| {
             self.options.iter().any(|(id, _)| dualsense::controller_name(id) == dualsense::controller_name(name))
         };

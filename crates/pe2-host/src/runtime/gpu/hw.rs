@@ -60,6 +60,8 @@ pub static SYNCED: AtomicU64 = AtomicU64::new(0);
 /// PE2_TRACE=cpu: draw calls, render passes and vertices sent.
 pub static DRAWS: AtomicU64 = AtomicU64::new(0);
 pub static PASSES: AtomicU64 = AtomicU64::new(0);
+pub static CAPTURE_SNAPSHOTS: AtomicU64 = AtomicU64::new(0);
+pub static SCRATCH_COPIES: AtomicU64 = AtomicU64::new(0);
 pub static VERTICES: AtomicU64 = AtomicU64::new(0);
 
 const SHADER: &str = r#"
@@ -1070,20 +1072,20 @@ pub struct Chunk {
 }
 
 /// The positions of a frame's keyed vertices, in this layer's pixels.
-pub fn positions(frame: &[Chunk]) -> std::collections::HashMap<u32, [f32; 2]> {
-    let mut out = std::collections::HashMap::new();
+pub fn positions(frame: &[Chunk], origin: [f32; 2], out: &mut std::collections::HashMap<u32, [f32; 2]>) {
+    out.clear();
     for c in frame {
         for (v, &k) in c.vertices.iter().zip(&c.keys) {
             if k != 0 {
-                out.entry(k).or_insert(v.pos);
+                out.entry(k).or_insert([v.pos[0] - origin[0], v.pos[1] - origin[1]]);
             }
         }
     }
-    out
 }
 
 pub struct Hw {
     gfx: &'static Gfx,
+    reuse_capture: bool,
     pub scale: i32,
     width: u32,
     height: u32,
@@ -1279,6 +1281,7 @@ impl Hw {
         let down = Self::make_down(device, &uniforms, &target);
         Hw {
             gfx,
+            reuse_capture: std::env::var("PE2_REUSE_CAPTURE").as_deref() != Ok("0"),
             scale,
             width,
             height,
@@ -1753,6 +1756,22 @@ impl Hw {
         // reading the screen where the one before drew).
         if !self.snapped.covers(read) {
             let s = self.scale;
+            // frame_capture.inc.c draws the scene into a fixed 320x240 off-screen
+            // image. The Golem's environment polygons sample overlapping pages
+            // of that image. Snapshot it once, keeping the actual texel bounds
+            // for the hires decision above. Any write invalidates it via snapped.
+            // Never enlarge a read across run()'s replay source boundary.
+            let capture = Area::new(448, 256, 320, 240);
+            let read = if self.reuse_capture
+                && matches!(st.tex_x, 448 | 576) && st.tex_y == 256
+                && st.area_x2 < capture.x0 && capture.contains(read)
+                && self.before.as_ref().is_none_or(|(_, (x, _, w, _))| x + w <= (capture.x0 * s) as u32)
+            {
+                CAPTURE_SNAPSHOTS.fetch_add(1, Ordering::Relaxed);
+                capture
+            } else {
+                read
+            };
             let (x0, y0) = ((read.x0 * s).min(self.width as i32), (read.y0 * s).min(self.height as i32));
             let (x1, y1) = (((read.x1 + 1) * s).min(self.width as i32), ((read.y1 + 1) * s).min(self.height as i32));
             if x1 > x0 && y1 > y0 {
@@ -2586,6 +2605,7 @@ impl Hw {
         let mut i = 0;
         while i < ops.len() {
             if let Op::ToScratch { x, y, w, h } = ops[i] {
+                SCRATCH_COPIES.fetch_add(1, Ordering::Relaxed);
                 let on_screen = match (&self.before, replay) {
                     (Some((_, (rx, ry, rw, rh))), true) => x >= *rx && y >= *ry && x + w <= rx + rw && y + h <= ry + rh,
                     _ => true,
@@ -2686,6 +2706,23 @@ impl Hw {
     /// Keeps what each frame runs, from now on (see `take_frame`).
     pub fn keep_frames(&mut self) {
         self.frame.get_or_insert_with(Vec::new);
+    }
+
+    pub fn keeping_frames(&self) -> bool {
+        self.frame.is_some()
+    }
+
+    // Retain allocated GPU textures across short periods at native cadence.
+    pub fn pause_recording(&mut self) {
+        self.frame = None;
+    }
+
+    pub fn stop_keeping_frames(&mut self) {
+        self.frame = None;
+        self.before = None;
+        self.between = None;
+        self.vram_before = None;
+        self.vram_replay = None;
     }
 
     /// What was run since the last call (flush first).
@@ -2818,6 +2855,10 @@ impl Hw {
             if c.ops.is_empty() {
                 continue;
             }
+            if c.keys.iter().all(|&k| k == 0) {
+                self.run(&c.ops, &c.vertices, &c.uploads, &into, true);
+                continue;
+            }
             let pos: Vec<[f32; 2]> = c.vertices.iter().map(|v| v.pos).collect();
             let ways = ways_back(&pos, &c.keys, before, origin, limit);
             let mut vertices = c.vertices.clone();
@@ -2853,27 +2894,32 @@ fn ways_back(
     let mut ways: Vec<Way> = pos
         .iter()
         .zip(keys)
-        .map(|(p, &k)| match before.get(&k) {
-            _ if k == 0 => Way::Stays,
+        .map(|(p, &k)| if k == 0 { Way::Stays } else { match before.get(&k) {
             Some(q) => {
                 let d = [q[0] + origin[0] - p[0], q[1] + origin[1] - p[1]];
                 if d[0].abs() <= limit && d[1].abs() <= limit { Way::Known(d) } else { Way::Stays }
             }
             None => Way::Unknown,
-        })
+        }})
         .collect();
     // Twice: a polygon all of whose vertices are new may share one with a
     // polygon the first round settled.
     for _ in 0..2 {
         let mut sums: std::collections::HashMap<u32, ([f32; 2], f32)> = std::collections::HashMap::new();
         for (tri, tri_keys) in ways.as_chunks::<3>().0.iter().zip(keys.as_chunks::<3>().0) {
-            let known: Vec<[f32; 2]> =
-                tri.iter().filter_map(|w| if let Way::Known(d) = w { Some(*d) } else { None }).collect();
-            if known.is_empty() || known.len() == 3 {
+            let mut sum = [0.0; 2];
+            let mut n = 0;
+            for w in tri {
+                if let Way::Known(d) = w {
+                    sum[0] += d[0];
+                    sum[1] += d[1];
+                    n += 1;
+                }
+            }
+            if n == 0 || n == 3 {
                 continue;
             }
-            let n = known.len() as f32;
-            let mean = [known.iter().map(|d| d[0]).sum::<f32>() / n, known.iter().map(|d| d[1]).sum::<f32>() / n];
+            let mean = [sum[0] / n as f32, sum[1] / n as f32];
             for (w, &k) in tri.iter().zip(tri_keys) {
                 if matches!(w, Way::Unknown) {
                     let e = sums.entry(k).or_insert(([0.0; 2], 0.0));
@@ -2946,6 +2992,237 @@ fn bytes<T: Copy>(v: &[T]) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a GPU, run alone"]
+    fn offscreen_capture_is_snapshotted_once() {
+        use crate::runtime::gpu;
+        gpu::start();
+        let mut guard = gpu::GPU.lock().unwrap();
+        let g = guard.as_mut().unwrap();
+        let s = g.hw.scale as u32;
+        let region = (0, 0, 256*s, 160*s);
+        assert_eq!(g.hw.reuse_capture, std::env::var("PE2_REUSE_CAPTURE").as_deref() != Ok("0"));
+        eprintln!("initial capture reuse={}", g.hw.reuse_capture);
+        g.hw.keep_frames();
+        let mut run = |reuse: bool, rewrite: bool, timed: bool| {
+            g.hw.reuse_capture = reuse;
+            g.state = DrawState { area_x2: 319, area_y2: 239, ..Default::default() };
+            g.command(&[0x60000000, 0, (240 << 16) | 320]);
+            g.hw.flush(&g.vram);
+            g.hw.take_frame();
+            g.hw.keep_before(region);
+            // Two overlapping direct-colour pages, blended GT4s with
+            // distinct UVs and opaque bases, just like the environment map.
+            for i in 0..160u32 {
+                if i == 0 || (rewrite && i == 80) {
+                    g.state.area_x2 = 767;
+                    g.state.area_y2 = 495;
+                    g.state.set_mask = true;
+                    let color = if i == 0 { 0x600000c0 } else { 0x6000d000 };
+                    g.command(&[color, (256 << 16) | 448, (240 << 16) | 320]);
+                    // Unequal colours and mask bits across page boundaries.
+                    g.state.set_mask = false;
+                    for band in 1..16 {
+                        let xy = (448 + band * 19) | ((256 + band * 5) << 16);
+                        g.command(&[0x60800000 | (band * 13 << 8), xy, (144 << 16) | 9]);
+                    }
+                    g.state.area_x2 = 319;
+                    g.state.area_y2 = 239;
+                    g.state.set_mask = false;
+                }
+                let xy = (i % 16) * 16 + ((i / 16) * 16 << 16);
+                let uv = (i % 10) * 16 + ((i / 10) * 12 << 8);
+                let page = (0x130 + 7 + (i % 2)*2) << 16;
+                let col = 0x808080;
+                g.command(&[0x60202020, xy, 0x00100010]);
+                g.command(&[0x3e808080, xy, uv, col, xy+16, page | (uv+16),
+                    col, xy+0x100000, uv+0x1000, col, xy+0x100010, uv+0x1010]);
+            }
+            let copies = g.hw.ops.iter().filter(|op| matches!(op, Op::ToScratch { .. })).count();
+            assert_eq!(copies, if reuse { 1 + usize::from(rewrite) } else { 160 });
+            g.hw.flush(&g.vram);
+            let frame = g.hw.take_frame();
+            let native = gpu::read_card_region(&g.hw.target, region).unwrap();
+            g.hw.draw_between(&frame, &Default::default(), [0.0; 2], 1.0, 32.0);
+            let replay = gpu::read_card_region(g.hw.between.as_ref().unwrap(), region).unwrap();
+            assert!(native[0] > 128);
+            if rewrite { assert!(native[(80*s*region.2*3+1) as usize] > 128); }
+            // Compare the same submitted work through completion, including
+            // driver overhead. No wall-clock threshold on a shared machine.
+            if timed {
+                let start = std::time::Instant::now();
+                let passes = PASSES.load(Ordering::Relaxed);
+                // Match a short presentation queue. Unbounded submissions can
+                // exhaust a 32-bit host on the original 161-pass path at 8x.
+                for i in 0..30 {
+                    g.hw.draw_between(&frame, &Default::default(), [0.0; 2], 1.0, 32.0);
+                    if i % 2 == 1 {
+                        g.hw.gfx.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
+                    }
+                }
+                eprintln!("capture reuse={reuse} copies={copies} passes={} mean={:.3} ms",
+                    (PASSES.load(Ordering::Relaxed)-passes)/30, start.elapsed().as_secs_f64()*1000.0/30.0);
+            }
+            (native, replay)
+        };
+        for round in 0..10 {
+            let rewrite = round == 0;
+            let timed = round >= 2;
+            let first = run(round % 2 == 1, rewrite, timed);
+            let second = run(round % 2 == 0, rewrite, timed);
+            let (reference, optimized) = if round % 2 == 1 { (second, first) } else { (first, second) };
+            assert!(reference.0 == optimized.0, "native mismatch");
+            assert!(reference.1 == optimized.1, "replay mismatch");
+        }
+        // A dependent framebuffer effect must keep its one-row reads.
+        let st = DrawState { area_x2: 319, area_y2: 239, tex_depth: 2, ..Default::default() };
+        let sh = Shading { textured: true, raw_texture: true, gouraud: false, semi_transparent: false,
+            clut_x: 0, clut_y: 0, uv_limits: None };
+        for row in (1..16).rev() {
+            g.hw.rectangle(&mut g.vram, &st, &sh, 0, row-1, 16, 1, (128,128,128), 0, row);
+            g.hw.drew(0, row-1, 16, 1);
+        }
+        assert_eq!(g.hw.ops.iter().filter(|op| matches!(op, Op::ToScratch { h, .. } if *h == s)).count(), 15);
+    }
+
+    #[test]
+    #[ignore = "requires a GPU and Wine split mode, run alone"]
+    fn split_latch_handles_heavy_native_and_spare_blanks() {
+        use crate::runtime::{gpu, vsync::FIELD};
+        use std::time::Instant;
+        gpu::start();
+        let mut count = 0;
+        for n in 0..121 {
+            {
+                let mut guard = gpu::GPU.lock().unwrap();
+                let g = guard.as_mut().unwrap();
+                assert!(g.split_motion);
+                let y = (n % 2) * 240;
+                g.generation += 1;
+                g.display.enabled = true;
+                g.display.y = 240 - y;
+                let st = DrawState { area_y1: y, area_x2: 319, area_y2: y + 239, ..Default::default() };
+                g.state = st;
+                let sh = Shading { textured: false, raw_texture: false, gouraud: false, semi_transparent: false,
+                    clut_x: 0, clut_y: 0, uv_limits: None };
+                let hw = &mut g.hw;
+                hw.rectangle(&mut g.vram, &st, &sh, 0, y, 320, 240, (0,0,0), 0, 0);
+                hw.flush(&g.vram);
+                hw.rectangle(&mut g.vram, &st, &sh, 4 + n, y + 4, 4, 4, (224,0,0), 0, 0);
+                for (i, k) in hw.keys.iter_mut().enumerate() { *k = i as u32 + 1; }
+            }
+            // Simulate reaching latch at the end of the native field.
+            let spare = Instant::now();
+            assert!(gpu::latch(spare - FIELD).is_none());
+            if gpu::latch(spare).is_some() { count += 1; }
+        }
+        eprintln!("split latch returned {count}/120 intermediate pictures");
+        assert!(count >= 110);
+    }
+
+    #[test]
+    #[ignore = "requires a GPU, run alone with default interpolation fraction"]
+    fn split_motion_replays_once_and_discards_superseded_frames() {
+        use crate::runtime::{gpu, vsync::FIELD};
+        use std::time::Instant;
+        gpu::start();
+        let mut guard = gpu::GPU.lock().unwrap();
+        let g = guard.as_mut().unwrap();
+        g.set_motion(false);
+        g.adaptive_motion = true;
+        g.set_motion(true);
+        let s = g.hw.scale as u32;
+        let region = (0, 0, 64*s, 16*s);
+        let st = DrawState { area_x2: 319, area_y2: 239, ..Default::default() };
+        let sh = Shading { textured: false, raw_texture: false, gouraud: false, semi_transparent: false,
+            clut_x: 0, clut_y: 0, uv_limits: None };
+        for (n, x) in [4, 16, 28, 32, 36, 44, 48, 52].into_iter().enumerate() {
+            let hw = &mut g.hw;
+            let motion = g.interp.as_mut().unwrap();
+            motion.blank();
+            motion.cancel_deferred();
+            hw.rectangle(&mut g.vram, &st, &sh, 0, 0, 64, 16, (0,0,0), 0, 0);
+            hw.flush(&g.vram);
+            hw.rectangle(&mut g.vram, &st, &sh, x, 4, 4, 4, (224,0,0), 0, 0);
+            for (i, k) in hw.keys.iter_mut().enumerate() { *k = i as u32 + 1; }
+            hw.flush(&g.vram);
+            let spare = Instant::now();
+            motion.defer(hw.take_frame(), region, region, n == 4, spare - FIELD);
+            assert!(motion.take_pending().is_none());
+            if n == 2 { continue; } // Next blank has new GPU writes.
+            motion.blank();
+            let at = if n == 6 { spare + FIELD } else { spare };
+            let result = motion.finish_deferred(hw, at);
+            assert_eq!(result.is_some(), matches!(n, 1 | 5), "frame {n}");
+            assert!(motion.finish_deferred(hw, at).is_none());
+            if let Some((r, _, deadline)) = result {
+                assert_eq!(r, region);
+                assert!(deadline > spare && deadline < spare + FIELD);
+                let rgb = gpu::read_card_region(hw.between.as_ref().unwrap(), region).unwrap();
+                let red = |px: u32| rgb[((5*s * region.2 + px*s) * 3) as usize];
+                assert!(red(if n == 1 { 11 } else { 41 }) > 128);
+                assert_eq!(red(x as u32 + 1), 0);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a GPU, run alone with default interpolation fraction"]
+    fn motion_tracks_skipped_frames_and_resets_on_toggle() {
+        use crate::runtime::gpu;
+        use std::time::{Instant, Duration};
+        gpu::start();
+        let mut guard = gpu::GPU.lock().unwrap();
+        let g = guard.as_mut().unwrap();
+        g.set_motion(false);
+        g.adaptive_motion = true;
+        g.set_motion(true);
+        let s = g.hw.scale as u32;
+        let region = (0, 0, 64*s, 16*s);
+        let st = DrawState { area_x2: 319, area_y2: 239, ..Default::default() };
+        let sh = Shading { textured: false, raw_texture: false, gouraud: false, semi_transparent: false,
+            clut_x: 0, clut_y: 0, uv_limits: None };
+        let frames = [(4, false, false), (16, true, false), (28, false, true),
+                      (32, true, false), (36, true, false)];
+        for (i, (x, late, expected)) in frames.into_iter()
+            .chain(std::iter::repeat_n((40, false, false), 30))
+            .chain([(16, false, false), (28, false, true)]).enumerate()
+        {
+            let hw = &mut g.hw;
+            assert_eq!(hw.keeping_frames(), !(5..35).contains(&i));
+            hw.rectangle(&mut g.vram, &st, &sh, 0, 0, 64, 16, (0,0,0), 0, 0);
+            hw.flush(&g.vram);
+            hw.rectangle(&mut g.vram, &st, &sh, x, 4, 4, 4, (224,0,0), 0, 0);
+            for (i, k) in hw.keys.iter_mut().enumerate() { *k = i as u32 + 1; }
+            hw.flush(&g.vram);
+            let frame = hw.take_frame();
+            let motion = g.interp.as_mut().unwrap();
+            motion.blank();
+            motion.blank();
+            let due = if late { Instant::now() - Duration::from_millis(100) } else { Instant::now() };
+            assert_eq!(motion.new_frame(hw, &frame, Some(region), region, false, due), expected);
+            if hw.keeping_frames() {
+                hw.keep_vram();
+            }
+            if expected {
+                let rgb = gpu::read_card_region(hw.between.as_ref().unwrap(), region).unwrap();
+                assert!(rgb[((5*s * region.2 + 23*s) * 3) as usize] > 128);
+            }
+        }
+        // Halfway between 16 and 28, not 4 and 28.
+        let rgb = gpu::read_card_region(g.hw.between.as_ref().unwrap(), region).unwrap();
+        let red = |x: u32| rgb[((5*s * region.2 + x*s) * 3) as usize];
+        assert!(red(23) > 128);
+        assert_eq!(red(17), 0);
+        assert_eq!(red(29), 0);
+        g.set_motion(false);
+        assert!(g.interp.is_none() && g.hw.frame.is_none() && g.hw.before.is_none());
+        assert!(g.hw.between.is_none() && g.hw.vram_before.is_none() && g.hw.vram_replay.is_none());
+        g.set_motion(true);
+        assert!(g.interp.as_mut().unwrap().take_pending().is_none());
+        assert!(g.hw.take_frame().is_empty());
+    }
 
     #[test]
     #[ignore = "requires a GPU; run with PE2_SCALE=2 through 8"]

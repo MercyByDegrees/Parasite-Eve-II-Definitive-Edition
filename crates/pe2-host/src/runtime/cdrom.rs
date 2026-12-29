@@ -642,7 +642,53 @@ pub extern "C" fn pcrt_CdControl(com: u8, param: *const u8, result: *mut u8) -> 
 pub extern "C" fn pcrt_CdControlF(com: u8, param: *const u8) -> i32 {
     let _g = irq::guard();
     with_drive(|d| d.command(com, param_slice(param)));
+    #[cfg(test)]
+    if com == CDL_READ_N && super::trace("cd-race") {
+        // Simulate being descheduled after the SDK call but before the
+        // loader installs the sync callback. The command takes 100 us.
+        drop(_g);
+        std::thread::sleep(Duration::from_millis(3));
+    }
     1
+}
+
+#[test]
+#[ignore = "run alone with PE2_TRACE=cd-race and US discs in discs/"]
+fn payload_reader_survives_early_completion() {
+    use std::path::Path;
+    assert!(super::trace("cd-race"));
+    let mut boot = disc::open(Path::new("discs/disc1.chd")).unwrap();
+    let (_, exe) = disc::iso9660::boot_executable(boot.as_mut()).unwrap();
+    // SAFETY: same executable and mapping as normal startup. Run once per process.
+    assert_eq!(unsafe { crate::ffi::pc_boot_load(exe.as_ptr(), exe.len()) }, 0);
+    let mut reference = disc::open(Path::new("discs/disc2.chd")).unwrap();
+    start(vec![disc::open(Path::new("discs/disc2.chd")).unwrap()]);
+    irq::start();
+    with_drive(|d| d.mode = MODE_SPEED | MODE_SIZE1);
+    let data = Box::leak(Box::new([0u32; disc::SECTOR_SIZE / 4])).as_mut_ptr();
+    let mut raw = [0; disc::RAW_SECTOR_SIZE];
+    for i in 0..48 {
+        let lba = [107674, 101314, 101907][i % 3] + (i / 3) as u32;
+        reference.read_sector(lba, &mut raw).unwrap();
+        // US fsStartPayloadRead(first, last, destination, FILE_SYSTEM_PAYLOAD_RAW).
+        // The buffer lives for the whole process, even on a failed read.
+        super::call_psx(0x80025170, &[lba, lba, data as u32, 0]);
+        let started = Instant::now();
+        loop {
+            let done = {
+                let _guard = irq::guard();
+                with_drive(|d| d.stat & STAT_READ == 0 && d.ready_cb == 0)
+            };
+            if done { break; }
+            assert!(started.elapsed() < Duration::from_millis(500),
+                "read {i} stalled at LBA {lba} after delayed callback registration");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        // SAFETY: drive paused, callback removed, no next request yet.
+        let bytes = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), disc::SECTOR_SIZE) };
+        assert_eq!(bytes, &raw[24..24 + disc::SECTOR_SIZE]);
+    }
+    eprintln!("48/48 delayed payload reads matched the disc");
 }
 
 #[unsafe(no_mangle)]

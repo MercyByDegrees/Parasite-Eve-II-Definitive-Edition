@@ -170,6 +170,21 @@ pub struct Presenter {
     stale: bool,
 }
 
+// A blocking present can also block the interrupt thread's GPU submissions.
+// Mailbox keeps vblank synchronization without queuing old pictures.
+fn present_mode(wine: bool, supported: &[wgpu::PresentMode]) -> wgpu::PresentMode {
+    use wgpu::PresentMode::{Fifo, Mailbox};
+    if wine && supported.contains(&Mailbox) { Mailbox } else { Fifo }
+}
+
+#[test]
+fn mailbox_only_when_supported_under_wine() {
+    use wgpu::PresentMode::{Fifo, Mailbox};
+    assert_eq!(present_mode(true, &[Fifo, Mailbox]), Mailbox);
+    assert_eq!(present_mode(true, &[Fifo]), Fifo);
+    assert_eq!(present_mode(false, &[Fifo, Mailbox]), Fifo);
+}
+
 impl Presenter {
     pub fn new(gfx: &'static Gfx, window: Arc<Window>) -> Option<Presenter> {
         let size = window.inner_size();
@@ -181,6 +196,9 @@ impl Presenter {
             }
         };
         let caps = surface.get_capabilities(&gfx.adapter);
+        let mailbox = crate::wine_version().is_some() && std::env::var("PE2_MAILBOX").as_deref() != Ok("0");
+        let mode = present_mode(mailbox, &caps.present_modes);
+        eprintln!("pe2: video: present mode {mode:?}, available {:?}", caps.present_modes);
         // The picture's values are already gamma-encoded: an sRGB target
         // would encode them again.
         let format = caps.formats.iter().copied().find(|f| !f.is_srgb()).or(caps.formats.first().copied())?;
@@ -189,7 +207,7 @@ impl Presenter {
             format,
             width: size.width.max(1),
             height: size.height.max(1),
-            present_mode: wgpu::PresentMode::Fifo,
+            present_mode: mode,
             desired_maximum_frame_latency: 2,
             alpha_mode: caps.alpha_modes[0],
             view_formats: vec![],
@@ -518,6 +536,7 @@ impl Presenter {
         }
         gfx.queue.submit([encoder.finish()]);
         gfx.queue.present(target);
+        crate::video::delivery_trace();
         if SHOT_REQUEST.swap(false, std::sync::atomic::Ordering::SeqCst) {
             self.save_shot(place, card, bind, crate::video::screenshot_path(), 1.0);
         }

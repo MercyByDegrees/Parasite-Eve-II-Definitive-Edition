@@ -80,6 +80,8 @@ pub struct Gpu {
     latched: u64,
     /// Frames in between (interp.rs), when drawn.
     interp: Option<interp::Interp>,
+    adaptive_motion: bool,
+    split_motion: bool,
     /// The screen images a mod's pictures last replaced, by where they
     /// went (`Shown`).
     shown: Vec<Shown>,
@@ -273,10 +275,19 @@ pub fn start() {
     };
     let mut hw = Box::new(hw::Hw::new(gfx, scale));
     let mut interp = None;
+    let adaptive_motion = crate::wine_version().is_some()
+        && std::env::var("PE2_ADAPTIVE_MOTION").as_deref() != Ok("0");
+    if adaptive_motion {
+        eprintln!("pe2: video: adaptive motion budget enabled");
+    }
+    let split_motion = adaptive_motion && std::env::var("PE2_SPLIT_MOTION").as_deref() != Ok("0");
+    if split_motion {
+        eprintln!("pe2: video: split motion enabled (spare blank)");
+    }
     if subpixel() && interp::enabled() {
         eprintln!("pe2: video: frame interpolation on (60 fps motion)");
         hw.keep_frames();
-        interp = Some(interp::Interp::default());
+        interp = Some(interp::Interp::for_runtime(adaptive_motion));
     }
     *GPU.lock().unwrap() = Some(Gpu {
         vram: Vram::default(),
@@ -290,6 +301,8 @@ pub fn start() {
         generation: 0,
         latched: u64::MAX,
         interp,
+        adaptive_motion,
+        split_motion,
         cmd_addr: 0,
         cmd_word0: 0,
         shown: Vec::new(),
@@ -322,7 +335,7 @@ impl Gpu {
     /// against it. Such scenes then run as on the console, 30 frames a
     /// second.
     fn note_backdrop(&mut self, w: i32, h: i32, pixels: impl FnOnce() -> Vec<u16>) {
-        if self.interp.is_some() && w * h >= BACKDROP_PIXELS {
+        if self.hw.keeping_frames() && w * h >= BACKDROP_PIXELS {
             self.backdrop.0 = Some(crate::mods::screen_hash(w, h, &pixels()));
         }
     }
@@ -1539,7 +1552,7 @@ pub extern "C" fn pcrt_MoveImage(rect: *const Rect, x: i32, y: i32) -> i32 {
             vram.read_rect(x, y, w, h, &mut pixels);
             pixels
         };
-        let pixels = (g.interp.is_some() && w * h >= BACKDROP_PIXELS).then(source);
+        let pixels = (g.hw.keeping_frames() && w * h >= BACKDROP_PIXELS).then(source);
         g.note_backdrop(w, h, || pixels.unwrap_or_default());
     });
     0
@@ -1775,12 +1788,31 @@ fn pace(display: (i32, i32)) {
     }
 }
 
-pub fn latch() {
+impl Gpu {
+    // Change modes only at a blank. A fresh history prevents replay of
+    // half-recorded frames and pending pictures from the previous mode.
+    fn set_motion(&mut self, enabled: bool) {
+        if enabled == self.interp.is_some() {
+            return;
+        }
+        self.interp = if enabled {
+            self.hw.keep_frames();
+            Some(interp::Interp::for_runtime(self.adaptive_motion))
+        } else {
+            self.hw.stop_keeping_frames();
+            None
+        };
+        eprintln!("pe2: video: frame interpolation {}", if enabled { "on" } else { "off" });
+    }
+}
+
+pub fn latch(due: std::time::Instant) -> Option<std::time::Instant> {
     // SAFETY: a counter in pgxp.c, also called on the interrupt thread only.
     unsafe { pc_pgxp_tick() };
     let mut guard = GPU.lock().unwrap();
-    let Some(g) = guard.as_mut() else { return };
+    let g = guard.as_mut()?;
     pace((g.display.x, g.display.y));
+    g.set_motion(subpixel() && interp::enabled());
     if let Some(interp) = g.interp.as_mut() {
         interp.blank();
     }
@@ -1790,9 +1822,9 @@ pub fn latch() {
         && incomplete_screen(g.screen_columns,g.display.x,g.display.y)
         && crate::mods::wants_screens() {
         g.held_columns=true;
-        if let Some(i)=g.interp.as_mut(){let _=i.take_pending();}
+        if let Some(i)=g.interp.as_mut(){i.new_frame_hidden();}
         eprintln!("pe2: transition: held partial screen {:?}",g.screen_columns);
-        return;
+        return None;
     }
     if apply_awaiting(g) | movie_backdrop_ready(g) {
         // Shown again, with the picture.
@@ -1809,19 +1841,26 @@ pub fn latch() {
                 front.movie = Some(picture);
                 FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
-            return;
+            return None;
         }
         // No new frame: the frame in between, if one is ready.
-        let pending = g.interp.as_mut().and_then(interp::Interp::take_pending);
-        if let Some((x, y, w, h)) = pending
-            && let Some(between) = g.hw.between.as_ref()
-        {
-            latch_on_card(&g.hw, between, x, y, w, h);
-            FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        }
-        return;
+        let i = g.interp.as_mut()?;
+        let ((x, y, w, h), redraw) = if g.split_motion {
+            let (drawn, shown, at) = i.finish_deferred(&mut g.hw, due)?;
+            trace_between(&g.hw, shown, drawn);
+            (drawn, Some(at))
+        } else {
+            (i.take_pending()?, None)
+        };
+        latch_on_card(&g.hw, g.hw.between.as_ref()?, x, y, w, h);
+        FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        return redraw;
     }
-    let Ok(mut f) = FRONT.try_lock() else { return };
+    // A cut, menu or other GPU write supersedes the queued drawing.
+    if let Some(i) = g.interp.as_mut() {
+        i.cancel_deferred();
+    }
+    let mut f = FRONT.try_lock().ok()?;
     g.latched = g.generation;
     FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     vtrace(format_args!("latch"));
@@ -1864,25 +1903,23 @@ pub fn latch() {
         let drawn = (st.area_x1.max(0) as u32 * s, st.area_y1.max(0) as u32 * s, w, h);
         let region = (d.enabled && drawn != shown).then_some(drawn);
         let moved = g.backdrop_moving();
+        if g.split_motion && let Some(i) = g.interp.as_mut() {
+            if let Some(region) = region {
+                i.defer(kept, region, shown, moved, due);
+            } else {
+                i.new_frame_hidden();
+            }
+            return None;
+        }
         let hw = &mut g.hw;
-        let between = g.interp.as_mut().is_some_and(|i| i.new_frame(hw, &kept, region, shown, moved));
-        if g.interp.is_some() {
+        let between = g.interp.as_mut().is_some_and(|i| i.new_frame(hw, &kept, region, shown, moved, due));
+        if hw.keeping_frames() {
             hw.keep_vram();
         }
-        if between && trace("interpcheck") {
-            check_between(hw, drawn);
+        if between {
+            trace_between(hw, shown, drawn);
         }
-        if between && trace("interpshots") {
-            static SHOTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-            let n = SHOTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if n.is_multiple_of(20) {
-                let n = n / 20;
-                save_card_region(&hw.target, shown, &format!("pe2-interp-{n:03}-a-shown.png"));
-                save_card_region(hw.between.as_ref().unwrap(), drawn, &format!("pe2-interp-{n:03}-b-between.png"));
-                save_card_region(&hw.target, drawn, &format!("pe2-interp-{n:03}-c-next.png"));
-            }
-        }
-        return;
+        return None;
     }
     if let Some(interp) = g.interp.as_mut() {
         interp.new_frame_hidden();
@@ -1895,7 +1932,7 @@ pub fn latch() {
     {
         (f.width, f.height) = (p.width, p.height);
         f.movie = Some(p);
-        return;
+        return None;
     }
     let (w, h) = (d.width as usize, d.height as usize);
     (f.width, f.height) = (w, h);
@@ -1903,7 +1940,7 @@ pub fn latch() {
     let row_words = if d.rgb24 { (w * 3).div_ceil(2) } else { w };
     f.row_words = row_words;
     if !d.enabled {
-        return;
+        return None;
     }
     for y in 0..h {
         let vy = (d.y as usize + y) % VRAM_HEIGHT;
@@ -1913,6 +1950,23 @@ pub fn latch() {
             f.vram.extend_from_slice(&row[x0..x0 + row_words]);
         } else {
             f.vram.extend((0..row_words).map(|i| row[(x0 + i) % VRAM_WIDTH]));
+        }
+    }
+    None
+}
+
+fn trace_between(hw: &hw::Hw, shown: interp::Region, drawn: interp::Region) {
+    if trace("interpcheck") {
+        check_between(hw, drawn);
+    }
+    if trace("interpshots") {
+        static SHOTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = SHOTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if n.is_multiple_of(20) {
+            let n = n / 20;
+            save_card_region(&hw.target, shown, &format!("pe2-interp-{n:03}-a-shown.png"));
+            save_card_region(hw.between.as_ref().unwrap(), drawn, &format!("pe2-interp-{n:03}-b-between.png"));
+            save_card_region(&hw.target, drawn, &format!("pe2-interp-{n:03}-c-next.png"));
         }
     }
 }

@@ -101,7 +101,7 @@ fn replay_brahman_view3() {
         *frame.iter_mut().flat_map(|c| &mut c.keys).next().unwrap() = 1;
         interp.blank();
         interp.blank();
-        let drawn = interp.new_frame(&mut g.hw, &frame, Some(region), region, false);
+        let drawn = interp.new_frame(&mut g.hw, &frame, Some(region), region, false, std::time::Instant::now());
         assert_eq!(drawn, pass != 0 && pass != 5);
         assert_eq!(interp.take_pending().is_some(), drawn);
         if pass == 5 {

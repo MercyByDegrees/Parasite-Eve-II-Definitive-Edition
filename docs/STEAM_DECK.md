@@ -3,9 +3,9 @@
 PE2DE has no native Linux build. The normal Windows ZIP is meant to run
 through Steam's Proton compatibility layer.
 
-> **Steam Proton and Deck hardware still need testing.** The launcher rendered
-> in an isolated x86-64 Linux guest using Wine 11.23 and software OpenGL.
-> This check doesn't measure game performance or verify Steam integration.
+> **Experimental.** A test build ran on CachyOS with Proton-CachyOS, an
+> NVIDIA GPU and a Bluetooth DualSense controller. Launching through the
+> Steam client, Steam Deck hardware and automatic updates still need testing.
 
 ## 1. Extract the files
 

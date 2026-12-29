@@ -2090,7 +2090,10 @@ impl eframe::App for Launcher {
                 false
             });
         }
-        let (buttons, stick) = self.controllers.poll(self.capture.is_some());
+        // Drain background input so it can't activate Play on refocus.
+        // Wine's XInput backend delivers presses to every open launcher.
+        let active = raw.focused && !self.running.load(Ordering::SeqCst);
+        let (buttons, stick) = self.controllers.poll(self.capture.is_some(), active);
         if self.controllers.options.is_empty() && matches!(self.capture, Some((true, _))) {
             self.capture = None;
         }
@@ -2433,9 +2436,43 @@ fn set_style(ctx: &egui::Context) {
     });
 }
 
+// The launcher stays alive through child.wait() under Wine. Hold the handle
+// across that wait. The file may outlive a crash, but the exclusive open
+// cannot. Using the data directory also keeps independent installs usable.
+fn launcher_session(dir: &Path) -> std::io::Result<Option<std::fs::File>> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
+    let logs = dir.join("logs");
+    std::fs::create_dir_all(&logs)?;
+    match std::fs::OpenOptions::new().write(true).create(true).truncate(false)
+        .share_mode(0).open(logs.join("launcher.lock"))
+    {
+        Ok(file) => Ok(Some(file)),
+        Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// Runs the launcher until it is closed.
 pub fn run(discs: Option<[PathBuf; 2]>, prompt: Option<StartupPrompt>) -> ExitCode {
     let offering = prompt.is_some();
+    // Standalone desktop and Steam shortcuts. Keep managed dialogs and the
+    // game's --play child independent of the launcher's lifetime.
+    let _session = if !offering && !crate::recomplauncher::managed() && crate::wine_version().is_some() {
+        match launcher_session(crate::paths::user_dir()) {
+            Ok(Some(file)) => Some(file),
+            Ok(None) => {
+                eprintln!("pe2: launcher already active for this installation");
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                eprintln!("pe2: launcher session check unavailable: {e}");
+                None
+            }
+        }
+    } else {
+        None
+    };
     let result = Arc::new(std::sync::atomic::AtomicU8::new(crate::recomplauncher::CANCELLED));
     let startup_result = result.clone();
     let (game_tx, game_rx) = std::sync::mpsc::channel();
@@ -2491,6 +2528,17 @@ pub fn run(discs: Option<[PathBuf; 2]>, prompt: Option<StartupPrompt>) -> ExitCo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launcher_session_is_exclusive_per_install_and_reopens() {
+        let dir = std::env::temp_dir().join(format!("pe2-session-{}", std::process::id()));
+        let first = launcher_session(&dir).unwrap().unwrap();
+        assert!(launcher_session(&dir).unwrap().is_none());
+        assert!(launcher_session(&dir.join("other")).unwrap().is_some());
+        drop(first);
+        assert!(launcher_session(&dir).unwrap().is_some());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn portable_pair_requires_exactly_one_image_of_each_disc() {
