@@ -1,41 +1,41 @@
 en = [
-  "Smoother Knight Golem effects and fewer pauses at doors.",
-  "Fixed widescreen map transitions and camera shake.",
+  "Fixed potential frame-pacing issues with Knight Golem effects when Smooth Motion is enabled.",
+  "Fixed door delays, widescreen map transitions and distortion during camera shake.",
   "Experimental Linux support through Proton.",
 ]
 
 pt = [
-  "Efeitos do Knight Golem mais fluidos e menos pausas nas portas.",
-  "Corrigimos a abertura do mapa e os tremores de câmera em tela ampla.",
+  "Corrigimos possíveis falhas de fluidez nos efeitos do Knight Golem com Smooth Motion ativo.",
+  "Corrigimos atrasos nas portas e distorções ao abrir o mapa ou tremer a câmera em tela ampla.",
   "Suporte experimental ao Linux via Proton.",
 ]
 
 fr = [
-  "Effets du Knight Golem plus fluides et moins de pauses au passage des portes.",
-  "Correction des déformations à l’ouverture de la carte et lors des secousses en écran large.",
+  "Correction de possibles saccades des effets du Knight Golem avec Smooth Motion activé.",
+  "Correction des délais aux portes et des déformations en écran large (carte et secousses).",
   "Prise en charge expérimentale de Linux via Proton.",
 ]
 
 es = [
-  "Efectos del Knight Golem más fluidos y menos pausas al pasar por puertas.",
-  "Corregidas las distorsiones al abrir el mapa y al temblar la cámara en pantalla panorámica.",
+  "Corregidos posibles tirones en los efectos del Knight Golem con Smooth Motion activado.",
+  "Corregidos retrasos en puertas y distorsiones del mapa y las sacudidas en pantalla panorámica.",
   "Compatibilidad experimental con Linux mediante Proton.",
 ]
 
 de = [
-  "Flüssigere Knight-Golem-Effekte und weniger Wartezeit an Türen.",
-  "Verzerrungen beim Öffnen der Karte und bei Kamerabeben im Breitbildmodus behoben.",
+  "Mögliche Ruckler bei Knight-Golem-Effekten mit aktiviertem Smooth Motion behoben.",
+  "Verzögerungen an Türen und Breitbildfehler beim Kartenaufruf und bei Kamerabeben behoben.",
   "Experimentelle Linux-Unterstützung über Proton.",
 ]
 
 it = [
-  "Effetti del Knight Golem più fluidi e meno pause al passaggio tra le stanze.",
-  "Corrette le distorsioni all’apertura della mappa e durante le scosse in formato panoramico.",
+  "Corretti possibili scatti negli effetti del Knight Golem con Smooth Motion attivo.",
+  "Corretti ritardi alle porte e distorsioni in formato panoramico con la mappa e le scosse.",
   "Supporto sperimentale per Linux tramite Proton.",
 ]
 
 zh = [
-  "骑士魔像的隐身效果更流畅，开门时的卡顿减少。",
-  "修复了宽屏模式下打开地图和镜头震动时的画面变形。",
+  "修复了启用 Smooth Motion 时骑士魔像特效可能引起的帧间隔不均问题。",
+  "修复了开门延迟，以及宽屏下打开地图和镜头震动时画面变形的问题。",
   "实验性支持通过 Proton 在 Linux 上运行。",
 ]
