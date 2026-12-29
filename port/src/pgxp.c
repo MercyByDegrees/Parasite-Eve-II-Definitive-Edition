@@ -49,11 +49,17 @@ void pc_pgxp_tick(void)
     frame++;
 }
 
+extern uint32_t pc_aya_base(void);
+
 static Precise* entry(uint32_t addr)
 {
     static Precise aya_table[0x80000 / 4];
-    if (addr - 0x80e00000u < 0x80000u && !(addr & 3))
-        return &aya_table[(addr - 0x80e00000u) >> 2];
+    /* The optional HD packet arena lives above main RAM, within the OT's 24 bits. */
+    if (addr - 0x80200000u < 0xe00000u && !(addr & 3)) {
+        uint32_t offset = addr - pc_aya_base();
+        if (offset < 0x80000u)
+            return &aya_table[offset >> 2];
+    }
     /* Main RAM through KSEG0/KUSEG mirrors only. */
     if ((addr & 0x1FE00000u) != 0 || (addr & 3) != 0) {
         return 0;

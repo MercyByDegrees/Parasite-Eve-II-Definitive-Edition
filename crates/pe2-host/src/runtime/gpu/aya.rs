@@ -15,7 +15,7 @@ pub(super) mod weapons;
 static ENABLED: AtomicBool = AtomicBool::new(true);
 static STATE: AtomicU32 = AtomicU32::new(0);
 static WEAPON: AtomicU64 = AtomicU64::new(0);
-const START: u32 = 0x80e00000;
+const PREFERRED: u32 = 0x80e00000;
 const STRIDE: usize = 0x20000;
 const OFFSETS: [usize; 5] = [0, 0xd000, 0xd800, 0xe000, 0xe800];
 
@@ -33,7 +33,24 @@ pub fn toggle() {
 }
 
 unsafe extern "C" {
-    fn pc_aya_reserve() -> *mut u8;
+    fn pc_aya_reserve(address: u32) -> *mut u8;
+}
+
+// Keep the full 768 KiB allocation above PSX RAM and within one 24-bit
+// ordering table. Both the native packet writer and PGXP query this base.
+#[unsafe(no_mangle)]
+pub extern "C" fn pc_aya_base() -> u32 {
+    static REGION: OnceLock<u32> = OnceLock::new();
+    *REGION.get_or_init(|| {
+        for address in (0x80800000..=PREFERRED).rev().step_by(0x100000) {
+            // SAFETY: each request is aligned, non-overlapping, and Windows
+            // refuses an occupied range. The chosen arena lives until exit.
+            if unsafe { pc_aya_reserve(address) } as usize == address as usize {
+                return address;
+            }
+        }
+        0
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -188,19 +205,19 @@ pub extern "C" fn pc_aya_source(outfit: u32, slot: u32) -> usize {
     if !enabled() || slot as usize >= pack.models.len() {
         return 0;
     }
-    static REGION: OnceLock<usize> = OnceLock::new();
     static SOURCES: [OnceLock<[usize; 5]>; 4] = [const { OnceLock::new() }; 4];
     SOURCES[index].get_or_init(|| {
         if Material::Aya(pack.textures).picture().is_none() || Material::Aya(pack.textures + 1).picture().is_none() {
             return [0; 5];
         }
-        if *REGION.get_or_init(|| unsafe { pc_aya_reserve() as usize }) != START as usize {
+        let start = pc_aya_base();
+        if start == 0 {
             pc_aya_status(-2);
             return [0; 5];
         }
         // Permanently separate packet arenas so buffered draws cannot pick
         // up another outfit's UV table during a costume or room transition.
-        let base = START as usize + outfits().len() * STRIDE + index * 0x10000;
+        let base = start as usize + outfits().len() * STRIDE + index * 0x10000;
         let mut result = [0; 5];
         for (i, model) in pack.models.iter().enumerate() {
             let addr = base + OFFSETS[i];
@@ -216,7 +233,11 @@ pub extern "C" fn pc_aya_source(outfit: u32, slot: u32) -> usize {
 // Each 4-byte packet location holds a 16-bit lookup index, or 0xffff.
 // The selected record holds corner count, sheet and quarter-texel UVs.
 pub(super) fn mapping(packet: u32, quad: bool) -> Option<(Material, [[f32; 2]; 4])> {
-    let offset = packet.wrapping_sub(START) as usize;
+    let start = pc_aya_base();
+    if start == 0 || packet.wrapping_sub(start) >= 0x80000 {
+        return None;
+    }
+    let offset = (packet - start) as usize;
     let outfit = outfits().get(offset / STRIDE)?;
     let packets = outfit.packets;
     let offset = offset % STRIDE;
@@ -295,6 +316,7 @@ mod tests {
     #[test]
     #[ignore = "requires portable cast assets in PE2_HOME"]
     fn portable_cast_and_arenas() {
+        assert_ne!(pc_aya_base(), 0);
         let dir = crate::paths::user_dir().join("cast");
         let mut loaded = 0;
         for id in 0..super::super::textures::npc::COUNT as u16 {
@@ -311,7 +333,7 @@ mod tests {
             for j in 0..5 {
                 let ptr = pc_aya_source(i as u32, j as u32);
                 if let Some(blob) = outfit.models.get(j) {
-                    assert_eq!(ptr, START as usize + 0x80000 + 0x10000 * i + OFFSETS[j] + blob.len() - 36);
+                    assert_eq!(ptr, pc_aya_base() as usize + 0x80000 + 0x10000 * i + OFFSETS[j] + blob.len() - 36);
                 } else {
                     assert_eq!(ptr, 0);
                 }
@@ -327,12 +349,13 @@ mod tests {
         assert!(outfits().is_empty());
         assert!(m4::mask().is_none());
         assert_eq!(pc_aya_source(0, 0), 0);
-        assert!(mapping(START, true).is_none());
+        assert!(mapping(pc_aya_base(), true).is_none());
         assert!(Material::Rifle(2).picture().is_none());
     }
     #[cfg_attr(not(pe2_local_models), ignore = "requires models/aya.bin in PE2_HOME")]
     #[test]
     fn packets_cover_every_corner_in_both_buffers() {
+        assert_ne!(pc_aya_base(), 0);
         assert_eq!(outfits().len(), 4);
         let vertices = [0, 1, 2, 3].map(|key| Vertex { key, ..Vertex::default() });
         for (index, pack) in outfits().iter().enumerate() {
@@ -342,12 +365,12 @@ mod tests {
                 let descriptor = &blob[blob.len() - 36..];
                 let half = u32::from_le_bytes(descriptor[4..8].try_into().unwrap());
                 let mut copy = blob.to_vec();
-                relocate(&mut copy, START + OFFSETS[i] as u32);
+                relocate(&mut copy, pc_aya_base() + OFFSETS[i] as u32);
                 for field in copy[copy.len() - 20..].chunks_exact(4) {
                     let addr = u32::from_le_bytes(field.try_into().unwrap());
-                    assert!((addr - START - OFFSETS[i] as u32) < blob.len() as u32);
+                    assert!((addr - pc_aya_base() - OFFSETS[i] as u32) < blob.len() as u32);
                 }
-                let base = START + (index * STRIDE) as u32 + if i == 0 { 0 } else { 0x1c000 + 4096 * (i as u32 - 1) };
+                let base = pc_aya_base() + (index * STRIDE) as u32 + if i == 0 { 0 } else { 0x1c000 + 4096 * (i as u32 - 1) };
                 assert!(half * 2 <= if i == 0 { 0x1c000 } else { 4096 });
                 let mut p = 0;
                 while p < half {
@@ -366,9 +389,23 @@ mod tests {
             assert_eq!(total, [1417, 1410, 1365, 1422][index]);
         }
         assert!(mapping(0x801cc7f8, false).is_none());
-        assert!(mapping(START + 0x80000, true).is_none());
+        assert!(mapping(pc_aya_base() + 0x80000, true).is_none());
         assert!(polygon_triangles(&vertices, None, true).all(|(_, uv)| uv.is_none()));
     }
+    #[test]
+    #[ignore = "run alone with the HD pack to simulate an address conflict"]
+    fn occupied_preferred_arena() {
+        // SAFETY: the test process keeps this reservation to simulate a conflict.
+        let _blocker = unsafe { pc_aya_reserve(PREFERRED) };
+        let base = pc_aya_base();
+        assert!((0x80800000..PREFERRED).contains(&base));
+        assert_eq!(base & 0xfffff, 0);
+        eprintln!("preferred arena blocked, using {base:#x}");
+        portable_cast_and_arenas();
+        packets_cover_every_corner_in_both_buffers();
+        assert!(mapping(PREFERRED, true).is_none());
+    }
+
     #[test]
     fn weapon_only_in_own_buffer() {
         pc_aya_weapon(0x80100000, 6512, 26, 0x8011e9fc);

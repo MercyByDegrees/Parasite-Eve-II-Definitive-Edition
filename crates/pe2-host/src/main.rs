@@ -426,6 +426,8 @@ fn show_error(text: &str) {
 }
 
 fn main() -> ExitCode {
+    // Reserve the optional player arena before graphics, disc and pack allocations.
+    let aya_base = runtime::gpu::pc_aya_base();
     if let Some(code) = launcher_update::entry() {
         return code;
     }
@@ -502,6 +504,7 @@ fn main() -> ExitCode {
         images.clear();
     }
     eprintln!("pe2: PE2PC {} ({})", env!("CARGO_PKG_VERSION"), env!("PE2_COMMIT"));
+    eprintln!("[aya] startup model arena {aya_base:#010x}");
     eprintln!("pe2: data folder: {}", paths::user_dir().display());
     if images.is_empty() {
         let discs = &config::get().discs;

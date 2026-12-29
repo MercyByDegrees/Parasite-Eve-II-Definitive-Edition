@@ -1012,6 +1012,7 @@ void tmdDrawFlaggedModels(TmdObject* model)
 
 #ifdef PC_PORT
 extern TmdObject* pc_aya_actor(void);
+extern u32 pc_aya_base(void);
 extern TmdSource* pc_aya_source(u32 outfit, u32 slot);
 extern void pc_aya_status(int state);
 extern void pc_aya_precision(int enabled);
@@ -1076,7 +1077,7 @@ static int drawPlayerOutfit(TmdObject* original, u32* used)
     _tmdResolveSourceDrawHandlers(src);
     copy = *original;
     copy.source = src;
-    copy.buffer = (void*)(0x80e00000u + 0x20000u * outfit + (slot ? 0x1c000u + (slot - 1) * 0x1000u : 0));
+    copy.buffer = (void*)(pc_aya_base() + 0x20000u * outfit + (slot ? 0x1c000u + (slot - 1) * 0x1000u : 0));
     copy.bufferHalfBytes = src->bufferHalfBytes;
     copy.nextBufferHalf = half[outfit][slot];
     tmdBuildBufferHalf(&copy);

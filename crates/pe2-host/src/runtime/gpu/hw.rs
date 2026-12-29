@@ -1971,7 +1971,12 @@ impl Hw {
         };
         let material = material.or_else(|| {
             if !super::aya::enabled() { return None; }
-            self.tracker.npc_sheet(vram, st, sh).map(super::aya::npc)
+            self.tracker.actor_sheet(vram, st, sh, || {
+                let page = Area::new(st.tex_x, st.tex_y, 64, 256);
+                let palette = Area::new(sh.clut_x, sh.clut_y, 256, 1);
+                !self.stale.hits(page) && !self.stale.hits(palette)
+                    && !self.hires.hits(page) && !self.hires.hits(palette)
+            }).map(super::aya::npc)
         });
         let projected = v.iter().any(|q| q.exact.is_some() || q.w > 0.0);
         let (filter, limits) = match sh.uv_limits {

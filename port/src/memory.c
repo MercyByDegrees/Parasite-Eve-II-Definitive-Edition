@@ -11,10 +11,10 @@
 unsigned pc_memory_mirrors;
 
 /* Extra 24-bit OT address space. Never replace an existing mapping. */
-void* pc_aya_reserve(void)
+void* pc_aya_reserve(uint32_t address)
 {
     /* Four 128 KiB packet arenas followed by four 64 KiB sources. */
-    return VirtualAlloc((void*)(uintptr_t)0x80e00000u, 0xc0000,
+    return VirtualAlloc((void*)(uintptr_t)address, 0xc0000,
                         MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
 }
 

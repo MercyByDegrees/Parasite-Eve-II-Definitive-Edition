@@ -101,9 +101,16 @@ impl Tracker {
             PAGES.iter().position(|p| p.name == expected && p.parts == parts).map(|i| i as u16);
     }
 
-    // A matched sheet may use custom artwork only while pristine. A unique
-    // partial match permits filtering the game's own texels, nothing more.
-    pub(crate) fn npc_sheet(&mut self, vram: &Vram, st: &DrawState, sh: &Shading) -> Match {
+    #[cfg(test)]
+    fn npc_sheet(&mut self, vram: &Vram, st: &DrawState, sh: &Shading) -> Match {
+        self.actor_sheet(vram, st, sh, || true)
+    }
+
+    // A missing upload record is not proof that the game changed the page.
+    // Only recheck Aya's player slots, on a cache miss, against live VRAM.
+    pub(crate) fn actor_sheet(
+        &mut self, vram: &Vram, st: &DrawState, sh: &Shading, current: impl FnOnce() -> bool,
+    ) -> Match {
         if st.tex_depth != 1
             || st.tex_disable
             || !sh.textured
@@ -133,7 +140,19 @@ impl Tracker {
         if self.npc.valid & (1 << slot) != 0 && entry.palette == palette {
             return entry.matched;
         }
-        let matched = self.identify_actor_page(col, top, palette);
+        let mut matched = self.identify_actor_page(col, top, palette);
+        if !matches!(matched, Some((_, true)))
+            && matches!((st.tex_x, st.tex_y, sh.clut_x, sh.clut_y), (768, 256, 0, 245) | (832, 256, 0, 246))
+        {
+            // GPU-only changes can leave the CPU mirror stale. Do not cache a
+            // failed attempt before a later readback can supply the real data.
+            if !current() {
+                return matched;
+            }
+            if let Some(id) = restored_player_page(vram, st.tex_x, palette) {
+                matched = Some((id, true));
+            }
+        }
         self.npc.entries[slot] = Entry { palette, matched };
         self.npc.valid |= 1 << slot;
         matched
@@ -166,6 +185,24 @@ impl Tracker {
         });
         identify(&parts, &ids[..n], PAGES)
     }
+}
+
+// A camera cut can invalidate a strip and then restore the same pixels
+// without a complete aligned upload. Check the palette and every indexed
+// strip, leaving the shared upload history and other actors untouched.
+fn restored_player_page(vram: &Vram, x: i32, palette: u64) -> Option<u16> {
+    let first = BY_PALETTE.partition_point(|&id| PAGES[id as usize].palette < palette);
+    BY_PALETTE[first..].iter().copied()
+        .take_while(|&id| PAGES[id as usize].palette == palette)
+        .find(|&id| {
+            let page = &PAGES[id as usize];
+            (page.name.starts_with("aya-") || page.name.starts_with("aya_casual-"))
+                && page.parts.iter().enumerate().all(|(i, &expected)| {
+                    let y = 256 + i as i32 * 32;
+                    let words = (y..y + 32).flat_map(|r| (x..x + 64).map(move |c| vram.get(c, r)));
+                    super::sheets::piece_hash(words, 0) == expected
+                })
+        })
 }
 
 #[cfg(test)]
@@ -213,6 +250,58 @@ mod tests {
         parts[6] = None;
         parts[5] = None;
         assert_eq!(identify(&parts, &[0, 1], &pages), None);
+    }
+
+    #[test]
+    #[ignore = "requires a Dryfield jacket capture via PE2_AYA_VRAM"]
+    fn restored_aya_after_camera_cut() {
+        let raw = std::fs::read(std::env::var_os("PE2_AYA_VRAM").unwrap()).unwrap();
+        assert_eq!(raw.len(), 1024 * 512 * 2);
+        let mut v = Vram::default();
+        let mut t = Tracker::default();
+        let words: Vec<_> = raw.chunks_exact(2).map(|w| u16::from_le_bytes([w[0], w[1]])).collect();
+        v.write_rect(0, 0, 1024, 512, &words);
+        for i in 0..2 {
+            let x = 768 + 64 * i;
+            let cy = 245 + i;
+            let st = DrawState { tex_depth: 1, tex_x: x, tex_y: 256, ..Default::default() };
+            let sh = Shading {
+                textured: true, raw_texture: false, gouraud: true, semi_transparent: false,
+                clut_x: 0, clut_y: cy, uv_limits: Some((0, 0, 127, 255)),
+            };
+            let expected = format!("aya-605300-p{i}.png");
+            let id = PAGES.iter().position(|p| p.name == expected).unwrap() as u16;
+            let pixels: Vec<_> = (256..512).flat_map(|y| {
+                let start = (y * 1024 + x) as usize;
+                words[start..start + 64].iter().copied()
+            }).collect();
+            t.write(x, 256, 64, 256);
+            t.upload(x, 256, 64, 256, &pixels);
+            assert_eq!(t.npc_sheet(&v, &st, &sh), Some((id, true)));
+            let (u, y) = (x + 3, 303);
+            let original = v.get(u, y);
+            t.write(u, y, 1, 1);
+            // This was the native-detail fallback despite intact pixels.
+            let palette = t.palette(&v, 0, cy, 256);
+            assert_eq!(t.identify_actor_page(x as usize / 64, 256, palette), Some((id, false)));
+            assert_eq!(t.actor_sheet(&v, &st, &sh, || false), Some((id, false)));
+            assert_eq!(t.npc_sheet(&v, &st, &sh), Some((id, true)));
+            assert_eq!(t.actor_sheet(&v, &st, &sh, || panic!("not cached")), Some((id, true)));
+            t.write(u, y, 1, 1);
+            v.set(u, y, original ^ 1);
+            assert_eq!(t.npc_sheet(&v, &st, &sh), Some((id, false)));
+            t.write(u, y, 1, 1);
+            v.set(u, y, original);
+            assert_eq!(t.npc_sheet(&v, &st, &sh), Some((id, true)));
+            let color = v.get(1, cy);
+            t.write(1, cy, 1, 1);
+            v.set(1, cy, color ^ 1);
+            assert_ne!(t.npc_sheet(&v, &st, &sh), Some((id, true)));
+            t.write(1, cy, 1, 1);
+            v.set(1, cy, color);
+            t.write(x, 256, 64, 256);
+            assert_eq!(t.npc_sheet(&v, &st, &sh), Some((id, true)));
+        }
     }
 
     #[test]

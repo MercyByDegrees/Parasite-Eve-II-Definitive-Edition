@@ -976,7 +976,7 @@ fn dump_due() -> bool {
 }
 
 mod aya;
-pub use aya::{enabled as aya_enabled, toggle as toggle_aya};
+pub use aya::{enabled as aya_enabled, pc_aya_base, toggle as toggle_aya};
 
 /// DrawOTag(p): draws every packet of the list starting at `p`.
 #[unsafe(no_mangle)]
