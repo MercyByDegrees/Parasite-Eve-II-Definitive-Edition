@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 const KEY: &[u8; 32] = include_bytes!("launcher-public.ed25519");
-pub const VERSION: &str = "1.1.10";
+pub const VERSION: &str = "1.1.11";
 const GITHUB: &str = "https://github.com/MercyByDegrees/Parasite-Eve-II-Divergent-Evolution/releases";
 const SITE: &str = "https://pe2de.com/updates";
 const ASSET: &str = "PE2DE-windows-x86";

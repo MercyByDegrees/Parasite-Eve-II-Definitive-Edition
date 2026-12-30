@@ -1,41 +1,41 @@
 en = [
-  "Fixed potential frame-pacing issues with Knight Golem effects when Smooth Motion is enabled.",
-  "Fixed Fountain stutter, door delays and widescreen glitches with maps and camera shake.",
-  "Experimental Linux support through Proton.",
+  "Stretch widescreen shows the full scene by stretching it to your chosen aspect ratio.",
+  "Infinite ammo keeps loaded rounds and reserves intact when you fire.",
+  "Skip the post-battle reload animation. Aya still reloads from available ammo.",
 ]
 
 pt = [
-  "Corrigimos possíveis falhas de fluidez nos efeitos do Knight Golem com Smooth Motion ativo.",
-  "Corrigimos travadas na fonte, atrasos nas portas e falhas em tela ampla no mapa e nos tremores.",
-  "Suporte experimental ao Linux via Proton.",
+  "Estique a imagem para ver toda a cena na proporção escolhida.",
+  "Com munição infinita, atirar não gasta a munição da arma nem a reserva.",
+  "Pule a animação de recarga após a batalha. Aya ainda recarrega com a munição disponível.",
 ]
 
 fr = [
-  "Correction de possibles saccades des effets du Knight Golem avec Smooth Motion activé.",
-  "Correction des saccades à la fontaine, des portes lentes et des défauts en écran large.",
-  "Prise en charge expérimentale de Linux via Proton.",
+  "Étirez l’image pour voir toute la scène au format choisi.",
+  "Les munitions infinies préservent le chargeur et les réserves à chaque tir.",
+  "Passez l’animation de fin de combat. Aya recharge toujours avec les munitions disponibles.",
 ]
 
 es = [
-  "Corregidos posibles tirones en los efectos del Knight Golem con Smooth Motion activado.",
-  "Corregidos tirones en la fuente, demoras en puertas y fallos en pantalla panorámica.",
-  "Compatibilidad experimental con Linux mediante Proton.",
+  "Estira la imagen para ver toda la escena en el formato elegido.",
+  "Con munición infinita, disparar no gasta balas del cargador ni de la reserva.",
+  "Omite la animación tras el combate. Aya sigue recargando con la munición disponible.",
 ]
 
 de = [
-  "Mögliche Ruckler bei Knight-Golem-Effekten mit aktiviertem Smooth Motion behoben.",
-  "Ruckler am Brunnen, lange Wartezeiten an Türen und Breitbildfehler behoben.",
-  "Experimentelle Linux-Unterstützung über Proton.",
+  "Strecke das Bild, um die ganze Szene im gewählten Seitenverhältnis zu sehen.",
+  "Mit endloser Munition bleiben Magazin und Vorrat beim Schießen unverändert.",
+  "Überspringe die Nachladeanimation nach dem Kampf. Aya lädt mit vorhandener Munition nach.",
 ]
 
 it = [
-  "Corretti possibili scatti negli effetti del Knight Golem con Smooth Motion attivo.",
-  "Corretti scatti alla fontana, ritardi alle porte e difetti in formato panoramico.",
-  "Supporto sperimentale per Linux tramite Proton.",
+  "Estendi l’immagine per vedere tutta la scena nel formato scelto.",
+  "Con le munizioni infinite, sparare non consuma i colpi nel caricatore né le riserve.",
+  "Salta l’animazione dopo lo scontro. Aya ricarica comunque con le munizioni disponibili.",
 ]
 
 zh = [
-  "修复了启用 Smooth Motion 时骑士魔像特效可能引起的帧间隔不均问题。",
-  "修复了喷泉处的卡顿、开门延迟，以及宽屏下打开地图和镜头震动时画面变形的问题。",
-  "实验性支持通过 Proton 在 Linux 上运行。",
+  "开启宽屏拉伸后，画面会按所选宽高比拉伸，完整显示场景。",
+  "开启无限弹药后，射击不会消耗已装填的弹药或备用弹药。",
+  "可跳过战斗结束后的装弹动画。只要还有弹药，艾雅仍会自动装填。",
 ]
