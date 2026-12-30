@@ -115,11 +115,13 @@ Each background pair shows the same part of the same camera view, before and aft
 | :---: | :---: |
 | ![Arrow above glass doors with lounge chairs behind them](docs/comparisons/akropolis-east-hall-before.png) | ![Safe Area sign and glass doors looking onto the fountain and stained tiles](docs/comparisons/akropolis-east-hall-after.png) |
 
-**The café** · In the close-up, the pastry poster advertised “DOOR.” We matched the photo and the “BAGELS” caption to the overhead menu.
+**The Promenade** · Look just above the railing at the fallen SWAT officer. His helmet is back, the wooden door on the left is now a pair of chained iron gates, and the columns line up beside the entrance.
 
-| Before · PE2 Reforged | After · Divergent Evolution |
+| Before · HD Pack 1.1.4 | After · HD Pack 1.1.5 |
 | :---: | :---: |
-| ![A plate of pastries captioned DOOR](docs/comparisons/akropolis-cafe-before.png) | ![The café menu photo with the correct BAGELS caption](docs/comparisons/akropolis-cafe-after.png) |
+| [![Wooden door between the lamps and a fallen officer who appears bareheaded](docs/comparisons/akropolis-promenade-before.png)](https://pe2de.com/?scene=promenade#scenes) | [![Chained iron gates between the lamps and the officer wearing a dark helmet](docs/comparisons/akropolis-promenade-after.png)](https://pe2de.com/?scene=promenade#scenes) |
+
+[Drag the slider to compare the full Promenade scene](https://pe2de.com/?scene=promenade#scenes).
 
 ### Aya Brea
 
