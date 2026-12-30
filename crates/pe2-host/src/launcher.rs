@@ -477,6 +477,7 @@ struct Settings {
     crt: bool,
     integer_scaling: bool,
     aspect_ratio: &'static str,
+    stretch_widescreen: bool,
     original_presentation: bool,
     /// [video] hd_fonts.
     hd_fonts: bool,
@@ -553,6 +554,7 @@ impl Settings {
                 get("video", "aspect_ratio").and_then(|v| v.as_str()),
                 get("video", "widescreen").and_then(|v| v.as_bool()),
             ),
+            stretch_widescreen: flag("video", "stretch_widescreen", false),
             original_presentation: flag("video", "original_presentation", !flag("mods", "enabled", true)),
             hd_fonts: flag("video", "hd_fonts", true),
             graphics_api: get("video", "graphics_api")
@@ -662,6 +664,7 @@ impl Settings {
         doc["video"]["crt"] = value(self.crt);
         doc["video"]["integer_scaling"] = value(self.integer_scaling);
         crate::settings::save_aspect_ratio(doc, self.aspect_ratio);
+        doc["video"]["stretch_widescreen"] = value(self.stretch_widescreen);
         doc["video"]["original_presentation"] = value(self.original_presentation);
         doc["video"].as_table_like_mut().unwrap().remove("original_maps");
         doc["video"]["hd_fonts"] = value(self.hd_fonts);
@@ -1485,10 +1488,22 @@ impl Launcher {
         ui.separator();
         f.choice(ui, lang.t("Aspect ratio", "Proporção"), &mut e.aspect_ratio,
             &crate::settings::ASPECT_RATIOS.map(|ratio| (ratio, ratio.to_owned())), true);
-        ui.weak(lang.t(
-            "Narrower ratios show more above and below, with side bars. Pan with the right stick or Page Up / Down. Menus and movies stay 4:3.",
-            "Proporções menores mostram mais em cima e embaixo, com barras laterais. Use o analógico direito ou Page Up / Down. Menus e vídeos ficam em 4:3.",
-        ));
+        let wide = e.aspect_ratio != "4:3";
+        f.checkbox(ui, &mut e.stretch_widescreen, lang.t("Stretch widescreen", "Esticar a imagem"), wide);
+        if !wide {
+            ui.weak(lang.t("4:3 shows the full image. Select a wider ratio to enable stretching.",
+                "4:3 mostra a imagem inteira. Escolha uma proporção mais larga para poder esticar a imagem."));
+        } else if e.stretch_widescreen {
+            ui.colored_label(ui.visuals().warn_fg_color, lang.t(
+                "Warning! Shows the full image, but characters and backgrounds look wider. The HUD, menus and movies stay 4:3.",
+                "Atenção! Mostra a imagem inteira, mas personagens e cenários ficam mais largos. HUD, menus e vídeos ficam em 4:3.",
+            ));
+        } else {
+            ui.weak(lang.t(
+                "Narrower ratios show more above and below, with side bars. Pan with the right stick or Page Up / Down. Menus and movies stay 4:3.",
+                "Proporções menores mostram mais em cima e embaixo, com barras laterais. Use o analógico direito ou Page Up / Down. Menus e vídeos ficam em 4:3.",
+            ));
+        }
     }
 
     fn enhancements(&mut self, ui: &mut egui::Ui) {
@@ -2702,10 +2717,19 @@ mod tests {
         let mut s = Settings::load(&doc);
         assert_eq!(s.aspect_ratio, "4:3");
         assert!(!s.original_presentation);
+        assert!(!s.stretch_widescreen);
+        assert!(!crate::settings::default_flag("video", "stretch_widescreen"));
         for ratio in crate::settings::ASPECT_RATIOS {
             s.aspect_ratio = ratio;
-            s.store(&mut doc);
-            assert_eq!(Settings::load(&doc).aspect_ratio, ratio);
+            for stretch in [true, false] {
+                s.stretch_widescreen = stretch;
+                s.store(&mut doc);
+                let saved = Settings::load(&doc);
+                assert_eq!(saved.aspect_ratio, ratio);
+                assert_eq!(saved.stretch_widescreen, stretch);
+                let config: crate::config::Config = toml::from_str(&doc.to_string()).unwrap();
+                assert_eq!(config.video.stretch_widescreen, Some(stretch));
+            }
             assert_eq!(doc["video"]["widescreen"].as_bool(), Some(ratio != "4:3"));
             assert!(doc["video"].get("original_maps").is_none());
         }

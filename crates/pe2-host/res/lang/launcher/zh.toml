@@ -138,4 +138,7 @@
 "Use 2× or higher for full detail." = "选择 2× 或更高倍率以显示完整细节。"
 "Enhanced backgrounds, models and maps." = "增强版背景、模型和地图。"
 "Aspect ratio" = "画面比例"
+"Stretch widescreen" = "拉伸至宽屏"
+"4:3 shows the full image. Select a wider ratio to enable stretching." = "4:3 已显示完整画面。选择更宽的比例即可启用拉伸。"
+"Warning! Shows the full image, but characters and backgrounds look wider. The HUD, menus and movies stay 4:3." = "注意！拉伸可显示完整画面，但人物和背景会变宽。状态栏、菜单和过场影片保持 4:3。"
 "Narrower ratios show more above and below, with side bars. Pan with the right stick or Page Up / Down. Menus and movies stay 4:3." = "较窄的比例可显示更多上下画面，两侧会有黑边。用右摇杆或 Page Up / Down 上下移动视角。菜单和影片保持 4:3。"

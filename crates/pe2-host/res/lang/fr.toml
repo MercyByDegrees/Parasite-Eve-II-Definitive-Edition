@@ -145,8 +145,16 @@ original = 'Aspect ratio'
 text = "Format"
 
 [[string]]
-original = 'Wider shows less height.'
-text = "Plus large, moins haut."
+original = 'Field width. 4:3 is native.'
+text = "4:3 est le format natif."
+
+[[string]]
+original = 'Stretch view'
+text = "Étirer"
+
+[[string]]
+original = 'Warning! Widens characters.'
+text = "Attention ! Image élargie."
 
 [[string]]
 original = 'Full screen'

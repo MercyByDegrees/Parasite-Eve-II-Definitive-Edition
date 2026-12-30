@@ -31,6 +31,7 @@ pub enum Id {
     Crt,
     IntegerScaling,
     AspectRatio,
+    StretchWidescreen,
     Fullscreen,
     HdFonts,
     Volume,
@@ -192,6 +193,17 @@ const DEFS: &[Def] = &[
         key: "aspect_ratio",
         choices: &[ratio_choice(0), ratio_choice(1), ratio_choice(2), ratio_choice(3), ratio_choice(4)],
         default: ASPECT_DEFAULT,
+        live: true,
+    },
+    Def {
+        id: Id::StretchWidescreen,
+        category: 0,
+        // The selected row also needs room for both arrows and the value.
+        label: "Stretch view",
+        section: "video",
+        key: "stretch_widescreen",
+        choices: ON_OFF,
+        default: 0,
         live: true,
     },
     Def {
@@ -453,6 +465,7 @@ fn from_config(def: &Def) -> usize {
         Id::Crt => c.video.crt.map(Value::Bool),
         Id::IntegerScaling => c.video.integer_scaling.map(Value::Bool),
         Id::AspectRatio => Some(Value::Str(aspect_ratio(c.video.aspect_ratio.as_deref(), c.video.widescreen))),
+        Id::StretchWidescreen => c.video.stretch_widescreen.map(Value::Bool),
         Id::Fullscreen => c.video.fullscreen.map(Value::Bool),
         Id::HdFonts => c.video.hd_fonts.map(Value::Bool),
         Id::Volume => c.audio.volume.map(|v| Value::Int(v.into())),
@@ -645,7 +658,8 @@ pub extern "C" fn pc_options_change(category: i32, row: i32, delta: i32) {
 
 fn hint(id: Id) -> &'static str {
     match id {
-        Id::AspectRatio => "Wider shows less height.",
+        Id::AspectRatio => "Field width. 4:3 is native.",
+        Id::StretchWidescreen => "Warning! Widens characters.",
         Id::SaveAnywhere => "Show Save when safe.",
         Id::BiggerInventory => "Carry up to 30 items.",
         Id::FullToBox => "Needs Unified item boxes.",

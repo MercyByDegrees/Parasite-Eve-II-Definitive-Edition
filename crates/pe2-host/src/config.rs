@@ -163,6 +163,8 @@ pub struct Video {
     pub integer_scaling: Option<bool>,
     /// Field framing. The interface stays centered in its 4:3 frame.
     pub aspect_ratio: Option<String>,
+    /// Show the full field height by widening the scene. Off by default.
+    pub stretch_widescreen: Option<bool>,
     /// Legacy field framing when aspect_ratio is absent (true = 16:9).
     pub widescreen: Option<bool>,
     /// Play using disc artwork even when the HD Pack is installed.

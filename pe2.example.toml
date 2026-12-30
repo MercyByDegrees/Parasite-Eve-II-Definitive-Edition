@@ -64,6 +64,9 @@ scale = 4
 # "3:2", "16:10", "5:3" or "16:9". Pan with the right stick or Page Up/Down.
 # Menus and movies stay 4:3. Older widescreen flags are read if unset.
 # aspect_ratio = "16:9"
+# Show the entire field at the selected ratio. Characters and backgrounds
+# appear wider. No effect at 4:3. The HUD, menus and movies stay 4:3.
+# stretch_widescreen = false
 # Use original backgrounds, models and maps even with the HD Pack installed.
 # original_presentation = false
 # The graphics API: "auto" (Vulkan, else OpenGL), "vulkan" or "opengl".

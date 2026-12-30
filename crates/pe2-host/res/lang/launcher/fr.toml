@@ -138,4 +138,7 @@
 "Use 2× or higher for full detail." = "Choisissez 2× ou plus pour tous les détails."
 "Enhanced backgrounds, models and maps." = "Décors, modèles et cartes améliorés."
 "Aspect ratio" = "Format"
+"Stretch widescreen" = "Étirer en format large"
+"4:3 shows the full image. Select a wider ratio to enable stretching." = "Le format 4:3 affiche toute l’image. Sélectionnez un format plus large pour activer l’étirement."
+"Warning! Shows the full image, but characters and backgrounds look wider. The HUD, menus and movies stay 4:3." = "Attention ! L’image entière est visible, mais les personnages et les décors sont élargis. L’interface, les menus et les vidéos restent en 4:3."
 "Narrower ratios show more above and below, with side bars. Pan with the right stick or Page Up / Down. Menus and movies stay 4:3." = "Les formats étroits affichent davantage en haut et en bas, avec des bandes latérales. Utilisez le stick droit ou Page haut/bas. Menus et vidéos en 4:3."

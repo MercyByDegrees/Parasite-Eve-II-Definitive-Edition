@@ -149,8 +149,16 @@ original = 'Aspect ratio'
 text = "Proporção"
 
 [[string]]
-original = 'Wider shows less height.'
-text = "Mais largo, menos altura."
+original = 'Field width. 4:3 is native.'
+text = "Largura. 4:3 é o original."
+
+[[string]]
+original = 'Stretch view'
+text = "Esticar"
+
+[[string]]
+original = 'Warning! Widens characters.'
+text = 'Atenção! Alarga personagens.'
 
 [[string]]
 original = 'Full screen'

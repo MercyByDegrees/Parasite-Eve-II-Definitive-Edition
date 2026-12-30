@@ -92,7 +92,7 @@
     },
     {
       "id": "aspect_ratio", "label": "Aspect ratio", "group": "Video",
-      "help": "Narrower ratios retain more of each background and add side bars on a 16:9 display. Menus and movies stay 4:3.",
+      "help": "Wider ratios crop the top and bottom unless Stretch widescreen is on. Menus and movies stay 4:3.",
       "choices": [
         { "label": "16:9", "set": { "video/aspect_ratio": "\"16:9\"" } },
         { "label": "5:3", "set": { "video/aspect_ratio": "\"5:3\"" } },
@@ -101,6 +101,15 @@
         { "label": "4:3", "set": { "video/aspect_ratio": "\"4:3\"" } }
       ],
       "defaults": { "video/aspect_ratio": "\"16:9\"" }
+    },
+    {
+      "id": "stretch_widescreen", "label": "Stretch widescreen", "group": "Video",
+      "help": "Warning! Shows the full image at the selected ratio, but characters and backgrounds look wider. No effect at 4:3. The HUD, menus and movies stay 4:3.",
+      "choices": [
+        { "label": "Off", "set": { "video/stretch_widescreen": "false" } },
+        { "label": "On (distorts image)", "set": { "video/stretch_widescreen": "true" } }
+      ],
+      "defaults": { "video/stretch_widescreen": "false" }
     },
     {
       "id": "frame_interpolation", "label": "60 fps motion", "group": "Video",

@@ -33,11 +33,8 @@ fn vs(@builtin(vertex_index) i: u32) -> Out {
 // take whole texels (the picture shown at whole multiples of its size);
 // z, w: the picture's size in texels.
 @group(0) @binding(2) var<uniform> params: vec4<f32>;
-// Field framing ([video] aspect_ratio): x, the 4:3 frame's part of the width shown
-// (1: the window is the picture's), which is also the part of the
-// picture's height the enlarged scene shows; y, where that part starts; z,
-// 1 when wide: the scene enlarged to fill the width, the interface (`ui`)
-// in the 4:3 frame over it. Otherwise the picture is in the 4:3 frame.
+// x: centered 4:3 interface width, y: scene origin, z: separate interface,
+// w: visible scene height. Stretch changes the scene without widening the HUD.
 @group(0) @binding(3) var<uniform> crop: vec4<f32>;
 // The interface drawn apart from the scene, premultiplied (runtime/gpu/
 // layers.rs): the scene shows through by 1 - alpha.
@@ -65,7 +62,7 @@ fn fs(input: Out) -> @location(0) vec4<f32> {
     let framed = vec2<f32>((o.uv.x - (1.0 - crop.x) * 0.5) / crop.x, o.uv.y);
     let in_frame = framed.x >= 0.0 && framed.x <= 1.0;
     if (wide) {
-        o.uv.y = crop.y + o.uv.y * crop.x;
+        o.uv.y = clamp(crop.y + o.uv.y * crop.w, 0.0, 1.0);
     } else {
         o.uv.x = clamp(framed.x, 0.0, 1.0);
     }
@@ -279,7 +276,7 @@ impl Presenter {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        gfx.queue.write_buffer(&crop, 0, &[1.0f32, 0.0, 0.0, 0.0].map(f32::to_le_bytes).concat());
+        gfx.queue.write_buffer(&crop, 0, &[1.0f32, 0.0, 0.0, 1.0].map(f32::to_le_bytes).concat());
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("present params"),
             size: 16,
@@ -352,7 +349,7 @@ impl Presenter {
             params,
             params_now: [0.0; 4],
             crop,
-            crop_now: [1.0, 0.0, 0.0, 0.0],
+            crop_now: [1.0, 0.0, 0.0, 1.0],
             look: 0.0,
             card: None,
             no_ui,
@@ -498,12 +495,13 @@ impl Presenter {
         let (framed, shake) = crate::runtime::gpu::front_framing();
         let wide = card && !movie && framed;
         // A sixth of the way each frame: about a quarter of a second.
-        let wanted = if wide { look_wanted() } else { 0.0 };
+        let stretch = wide && cropped.is_some() && crate::settings::flag(crate::settings::Id::StretchWidescreen);
+        let wanted = if wide && !stretch { look_wanted() } else { 0.0 };
         self.look += (wanted - self.look) / 6.0;
         if (wanted - self.look).abs() < 0.002 {
             self.look = wanted;
         }
-        let crop = scene_crop(cropped, wide, self.look, shake);
+        let crop = scene_crop(cropped, wide, stretch, self.look, shake);
         if crop != self.crop_now {
             gfx.queue.write_buffer(&self.crop, 0, &crop.map(f32::to_le_bytes).concat());
             self.crop_now = crop;
@@ -750,7 +748,7 @@ fn fit(ww: u32, wh: u32, w: u32, h: u32) -> (u32, u32) {
     }
 }
 
-/// The picture cut to a wider shape, without stretching.
+/// Field viewport and default vertical framing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Crop {
     width: u32,
@@ -786,17 +784,20 @@ fn crop_for(ratio: &str) -> Option<Crop> {
     Some(Crop { width, height, y: 0.5 })
 }
 
-/// The visible fraction of the scene's height also centers the full 4:3 HUD.
 /// Always composite a latched UI layer, even on the first frame back at 4:3.
-fn scene_crop(cropped: Option<Crop>, wide: bool, look: f32, shake: i32) -> [f32; 4] {
+fn scene_crop(cropped: Option<Crop>, wide: bool, stretch: bool, look: f32, shake: i32) -> [f32; 4] {
     let ui = if wide { 1.0 } else { 0.0 };
-    let Some(c) = cropped else { return [1.0, 0.0, ui, 0.0] };
+    let Some(c) = cropped else { return [1.0, 0.0, ui, 1.0] };
     let part = (4.0 * c.height as f32) / (3.0 * c.width as f32);
     let y = (c.y - look * 0.5).clamp(0.0, 1.0);
     // A positive game offset moves geometry down, so sample higher up.
     // Only the scene samples this origin. Never change zoom or HUD UVs.
     let dy = if wide { shake as f32 / 240.0 } else { 0.0 };
-    [part, ((1.0 - part) * y - dy).clamp(0.0, 1.0 - part), ui, 0.0]
+    if wide && stretch {
+        // No spare rows for shake. Clamp the displaced edges in the shader.
+        return [part, -dy, ui, 1.0];
+    }
+    [part, ((1.0 - part) * y - dy).clamp(0.0, 1.0 - part), ui, part]
 }
 
 /// Whole multiples of the picture: PE2_INTEGER_SCALING, else the setting
@@ -830,15 +831,15 @@ mod tests {
     fn shake_translates_only_the_scene_at_constant_scale() {
         for name in ["3:2", "16:10", "5:3", "16:9"] {
             let c = crop_for(name);
-            let still = scene_crop(c, true, 0.0, 0);
+            let still = scene_crop(c, true, false, 0.0, 0);
             for dy in -8..=8 {
-                let moved = scene_crop(c, true, 0.0, dy);
+                let moved = scene_crop(c, true, false, 0.0, dy);
                 assert_eq!(moved[0], still[0]);
                 assert_eq!(moved[2..], still[2..]);
                 assert!(((still[1] - moved[1]) * 240.0 - dy as f32).abs() < 0.0001);
-                assert_eq!(scene_crop(c, false, 0.0, dy), scene_crop(c, false, 0.0, 0));
+                assert_eq!(scene_crop(c, false, false, 0.0, dy), scene_crop(c, false, false, 0.0, 0));
                 for look in [-1.0, 1.0] {
-                    let [scale, top, ..] = scene_crop(c, true, look, dy);
+                    let [scale, top, ..] = scene_crop(c, true, false, look, dy);
                     assert!((0.0..=1.0 - scale).contains(&top));
                 }
             }
@@ -848,18 +849,34 @@ mod tests {
     #[test]
     fn field_framing_keeps_the_hud_whole_and_centered() {
         assert!(crop_for("4:3").is_none());
-        assert_eq!(scene_crop(None, false, 0.0, 0), [1.0, 0.0, 0.0, 0.0]);
-        assert_eq!(scene_crop(None, true, 1.0, 0), [1.0, 0.0, 1.0, 0.0]);
+        assert_eq!(scene_crop(None, false, false, 0.0, 0), [1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(scene_crop(None, true, false, 1.0, 0), [1.0, 0.0, 1.0, 1.0]);
         for (&name, width) in crate::settings::ASPECT_RATIOS[1..].iter().zip([1620, 1728, 1800, 1920]) {
             let c = crop_for(name).unwrap();
             assert_eq!(fit(1920, 1080, c.width, c.height), (width, 1080));
-            let [part, top, split, _] = scene_crop(Some(c), true, 0.0, 0);
+            let [part, top, split, height] = scene_crop(Some(c), true, false, 0.0, 0);
+            assert_eq!(height, part);
             assert!((part * width as f32 - 1440.0).abs() < 0.001);
             assert_eq!(top, (1.0 - part) * 0.5);
             assert_eq!(split, 1.0);
-            assert_eq!(scene_crop(Some(c), true, 1.0, 0)[1], 0.0);
-            assert_eq!(scene_crop(Some(c), true, -1.0, 0)[1], 1.0 - part);
-            assert_eq!(scene_crop(Some(c), false, 0.0, 0)[2], 0.0);
+            assert_eq!(scene_crop(Some(c), true, false, 1.0, 0)[1], 0.0);
+            assert_eq!(scene_crop(Some(c), true, false, -1.0, 0)[1], 1.0 - part);
+            assert_eq!(scene_crop(Some(c), false, false, 0.0, 0)[2], 0.0);
+        }
+    }
+
+    #[test]
+    fn stretch_shows_every_row_and_keeps_the_hud_and_menus_native() {
+        for name in crate::settings::ASPECT_RATIOS {
+            let c = crop_for(name);
+            let hud = scene_crop(c, true, false, 0.0, 0)[0];
+            for look in [-1.0, 0.0, 1.0] {
+                for shake in [-8, 0, 8] {
+                    let dy = if c.is_some() { shake as f32 / 240.0 } else { 0.0 };
+                    assert_eq!(scene_crop(c, true, true, look, shake), [hud, -dy, 1.0, 1.0]);
+                    assert_eq!(scene_crop(c, false, true, look, shake), scene_crop(c, false, false, look, shake));
+                }
+            }
         }
     }
 
