@@ -146,7 +146,7 @@ Each background pair shows the same part of the same camera view, before and aft
 | --- | --- |
 | In progress | **More consistent upscaled scenes.** Check rooms from every angle and correct details that change between shots or between day and night. |
 | Planned | **Further improve FMV quality.** Refine the full-motion video sequences while preserving the original lighting and color. |
-| Experimental | **Linux via Proton.** Use the Windows ZIP. Tested on CachyOS with Proton-CachyOS and a Bluetooth DualSense. Steam client and Steam Deck testing is still needed. |
+| Experimental | **Linux and Steam Deck support via Proton.** Use the Windows ZIP. Tested on CachyOS with Proton-CachyOS and a Bluetooth DualSense. Steam client and Steam Deck testing is still needed. |
 | Exploring | **Optional voice acting for cutscenes.** Try voices in selected scenes while keeping the original text-only experience available. |
 
 ## Build on Windows
