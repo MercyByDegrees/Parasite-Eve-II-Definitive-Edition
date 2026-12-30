@@ -3183,6 +3183,10 @@ mod tests {
         let mut rebuilding = true;
         let mut late = 0;
         let last = if staging { 121 } else { 120 };
+        // Optional real-time run. By default the stress loop submits as fast
+        // as possible to expose a queue that can grow without bound.
+        let realtime = std::env::var_os("PE2_TEST_REALTIME").is_some();
+        let mut next = Instant::now();
         for n in 0..=last {
             {
                 let mut guard = gpu::GPU.lock().unwrap();
@@ -3202,8 +3206,14 @@ mod tests {
                 hw.rectangle(&mut g.vram, &st, &sh, 4 + n, y + 4, 4, 4, (224,0,0), 0, 0);
                 for (i, k) in hw.keys.iter_mut().enumerate() { *k = i as u32 + 1; }
             }
-            // Simulate reaching latch at the end of the native field.
-            let spare = Instant::now();
+            let spare = if realtime {
+                std::thread::sleep(next.saturating_duration_since(Instant::now()));
+                let due = Instant::now();
+                next = due + FIELD * 2;
+                due + FIELD
+            } else {
+                Instant::now()
+            };
             let native = gpu::latch(spare - FIELD);
             if staging && n == 121 {
                 // A normal upload to the very same address, a visible
@@ -3234,6 +3244,9 @@ mod tests {
                 let g = guard.as_ref().unwrap();
                 assert_eq!(g.generation, g.latched);
                 assert_eq!(g.vram.get(383 + i32::from(w), 255 + i32::from(h)), strip[0]);
+            }
+            if realtime {
+                std::thread::sleep(spare.saturating_duration_since(Instant::now()));
             }
             let midpoint = gpu::latch(spare);
             if staging {
