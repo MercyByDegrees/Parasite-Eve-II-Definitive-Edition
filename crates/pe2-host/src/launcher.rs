@@ -424,12 +424,13 @@ fn translations() -> &'static [HashMap<String, String>] {
 
 /// The [gameplay] options (quality of life): each key,
 /// and its label in English and Portuguese, in GAMEPLAY_CARDS' groups.
-const GAMEPLAY: [(&str, &str, &str); 10] = [
+const GAMEPLAY: [(&str, &str, &str); 11] = [
     ("fast_camera_changes", "Fast camera changes", "Troca de câmera rápida"),
     ("fast_doors", "Fast doors", "Portas rápidas"),
     ("instant_text", "Instant text", "Texto instantâneo"),
     ("skip_intro", "Skip the intro", "Pular a introdução"),
     ("classic_save_list", "Classic save list", "Lista de saves clássica"),
+    ("skip_victory_reload", "Skip post-battle reload animation", "Pular animação de recarga após a batalha"),
     ("unified_boxes", "Unified item boxes", "Baús unificados"),
     ("bigger_inventory", "Bigger inventory (30)", "Inventário maior (30)"),
     ("full_to_box", "Full inventory to the box", "Inventário cheio vai pro baú"),
@@ -439,15 +440,16 @@ const GAMEPLAY: [(&str, &str, &str); 10] = [
 
 /// GAMEPLAY's groups: a title (English, Portuguese) and how many options.
 const GAMEPLAY_CARDS: [(&str, &str, usize); 2] =
-    [("Gameplay", "Jogabilidade", 5), ("Cheats", "Trapaças", 5)];
+    [("Gameplay", "Jogabilidade", 6), ("Cheats", "Trapaças", 5)];
 
 /// Additional rows in the Cheats card use [cheats], unlike the inventory
 /// and save options that retain their original [gameplay] keys.
-const CHEAT_FLAGS: [(&str, &str, &str); 4] = [
+const CHEAT_FLAGS: [(&str, &str, &str); 5] = [
     ("always_critical", "Always critical", "Sempre crítico"),
     ("infinite_hp", "Infinite HP", "HP infinito"),
     ("one_hit_kill", "One-hit kills", "Mata com um golpe"),
     ("infinite_mp", "Infinite MP", "MP infinito"),
+    ("infinite_ammo", "Infinite ammo", "Munição infinita"),
 ];
 const REWARDS: [(&str, &str); 2] = [("exp_multiplier", "EXP"), ("bp_multiplier", "BP")];
 
@@ -2662,24 +2664,48 @@ mod tests {
         let mut doc: toml_edit::DocumentMut = EXAMPLE.parse().unwrap();
         doc.remove("cheats");
         let mut s = Settings::load(&doc);
-        assert_eq!(s.cheat_flags, [false; 4]);
+        assert_eq!(s.cheat_flags, [false; CHEAT_FLAGS.len()]);
         assert_eq!(s.rewards, [1, 1]);
         for (flags, rewards) in [
-            ([true, false, true, false], [10, 2]),
-            ([false, true, false, true], [3, 5]),
-            ([false; 4], [1, 1]),
+            ([true, false, true, false, true], [10, 2]),
+            ([false, true, false, true, false], [3, 5]),
+            ([false; CHEAT_FLAGS.len()], [1, 1]),
         ] {
             s.cheat_flags = flags;
             s.rewards = rewards;
             s.store(&mut doc);
             let game: crate::config::Config = toml::from_str(&doc.to_string()).unwrap();
             let c = game.cheats;
-            assert_eq!([c.always_critical, c.infinite_hp, c.one_hit_kill, c.infinite_mp], flags.map(Some));
+            assert_eq!(
+                [c.always_critical, c.infinite_hp, c.one_hit_kill, c.infinite_mp, c.infinite_ammo],
+                flags.map(Some)
+            );
             assert_eq!([c.exp_multiplier, c.bp_multiplier], rewards.map(|n| Some(n as u32)));
             assert_eq!(game.gameplay.save_anywhere, Some(false));
             s = Settings::load(&doc);
             assert_eq!(s.cheat_flags, flags);
             assert_eq!(s.rewards, rewards);
+        }
+    }
+
+    #[test]
+    fn ammo_and_victory_reload_are_independent_and_opt_in() {
+        let mut doc: toml_edit::DocumentMut = "[gameplay]\nfast_doors = false".parse().unwrap();
+        let ammo = CHEAT_FLAGS.iter().position(|x| x.0 == "infinite_ammo").unwrap();
+        let skip = GAMEPLAY.iter().position(|x| x.0 == "skip_victory_reload").unwrap();
+        assert!(skip < GAMEPLAY_CARDS[0].2);
+        let mut s = Settings::load(&doc);
+        assert!(!s.gameplay[skip] && !s.cheat_flags[ammo]);
+        for (a, v) in [(true, false), (false, true), (true, true), (false, false)] {
+            s.cheat_flags[ammo] = a;
+            s.gameplay[skip] = v;
+            s.store(&mut doc);
+            let game: crate::config::Config = toml::from_str(&doc.to_string()).unwrap();
+            assert_eq!(game.cheats.infinite_ammo, Some(a));
+            assert_eq!(game.gameplay.skip_victory_reload, Some(v));
+            assert_eq!(game.gameplay.fast_doors, Some(false));
+            s = Settings::load(&doc);
+            assert_eq!((s.cheat_flags[ammo], s.gameplay[skip]), (a, v));
         }
     }
 

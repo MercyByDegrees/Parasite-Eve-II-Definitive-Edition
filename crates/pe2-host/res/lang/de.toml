@@ -241,6 +241,14 @@ original = 'One-hit kills'
 text = 'Ein-Treffer-Kills'
 
 [[string]]
+original = 'Skip victory reload'
+text = 'Sieg ohne Laden'
+
+[[string]]
+original = 'Infinite ammo'
+text = 'Munition endlos'
+
+[[string]]
 original = 'Infinite MP'
 text = 'Unendlich MP'
 

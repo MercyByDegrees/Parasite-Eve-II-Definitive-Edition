@@ -363,7 +363,8 @@ static void _pcMenuPage(UiObject* object, s32 category, s32 ask, s32 selected)
     list->rowCallbacks = _gPcMenuSettingRowCallbacks;
     list->itemCount = rows;
     list->visibleRowCount.unsignedValue = rows;
-    list->rowHeight = rows > 10 ? 14 : (rows > 8 ? 15 : 17);
+    // Keep the 13-row Cheats page inside the same footprint as 12 rows.
+    list->rowHeight = rows > 12 ? 13 : (rows > 10 ? 14 : (rows > 8 ? 15 : 17));
     list->wrapNavigation = !ask;
     uiFitPanelToList(list, panel);
     list->flags = USER_INTERFACE_LIST_SHARED_ROW_CALLBACK;

@@ -118,6 +118,8 @@
 "Always critical" = "必定暴击"
 "Infinite HP" = "无限 HP"
 "One-hit kills" = "一击必杀"
+"Skip post-battle reload animation" = "跳过战斗胜利后的装弹动画"
+"Infinite ammo" = "无限弹药"
 "Infinite MP" = "无限 MP"
 "Ask before closing the window" = "关闭窗口前询问"
 "These settings are also in the game's Option menu under Gameplay and Cheats." = "也可在游戏的 Option 菜单中通过 Gameplay 和 Cheats 更改这些设置。"

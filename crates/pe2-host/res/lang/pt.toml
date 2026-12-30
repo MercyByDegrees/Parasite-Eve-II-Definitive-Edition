@@ -245,6 +245,14 @@ original = 'One-hit kills'
 text = 'Mata com um golpe'
 
 [[string]]
+original = 'Skip victory reload'
+text = 'Fim de luta rápido'
+
+[[string]]
+original = 'Infinite ammo'
+text = 'Munição infinita'
+
+[[string]]
 original = 'Infinite MP'
 text = 'MP infinito'
 

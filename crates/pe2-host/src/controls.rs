@@ -185,6 +185,18 @@ pub extern "C" fn pc_cheat_infinite_mp() -> i32 {
     i32::from(settings::flag(Id::InfiniteMp))
 }
 
+/// Keep the active load and inventory stack when firing (equipment.c).
+#[unsafe(no_mangle)]
+pub extern "C" fn pc_cheat_infinite_ammo() -> i32 {
+    i32::from(settings::flag(Id::InfiniteAmmo))
+}
+
+/// Only the ordinary battle victory sequence uses this (attachment_stats.c).
+#[unsafe(no_mangle)]
+pub extern "C" fn pc_skip_victory_reload() -> i32 {
+    i32::from(settings::flag(Id::SkipVictoryReload))
+}
+
 /// The most a battle's rewards may be multiplied by.
 const MULTIPLIER_MAX: i64 = 100;
 

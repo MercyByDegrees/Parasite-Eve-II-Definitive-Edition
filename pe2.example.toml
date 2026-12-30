@@ -131,6 +131,9 @@ scale = 4
 # The game starts at the title, without the intro: the startup splash, the
 # publisher's picture, Squaresoft's logo and the opening movie.
 # skip_intro = false
+# Skip the victory reload animation. Aya still reloads from available
+# supplies after battle. Reloads during combat are unchanged.
+# skip_victory_reload = false
 # Dialogue that waits for a button shows its lines whole at once, as a
 # press shows them (the scenes' timed captions keep their pace).
 # instant_text = false
@@ -165,6 +168,9 @@ scale = 4
 # The player's MP never goes down: Parasite Energy costs none, and enemies
 # that drain MP take none.
 # infinite_mp = false
+# Firing never spends loaded ammo or reserves, including secondary loads.
+# Empty weapons still need ammunition.
+# infinite_ammo = false
 # What a won battle's EXP and BP are multiplied by (1, 2, 3, 5 or 10). The game
 # still caps both totals at 999999.
 # exp_multiplier = 1

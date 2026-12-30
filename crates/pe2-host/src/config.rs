@@ -35,6 +35,8 @@ pub struct Gameplay {
     /// (splash.rs), the publisher's picture, Squaresoft's logo and the
     /// opening movie.
     pub skip_intro: Option<bool>,
+    /// Skip the victory animation while retaining the normal ammo refill.
+    pub skip_victory_reload: Option<bool>,
     /// Dialogue that waits for a button shows its lines whole at once, as a
     /// press shows them (the scenes' timed captions keep their pace).
     pub instant_text: Option<bool>,
@@ -75,6 +77,8 @@ pub struct Cheats {
     pub one_hit_kill: Option<bool>,
     /// The player's MP never goes down (default off).
     pub infinite_mp: Option<bool>,
+    /// Firing leaves loaded and carried ammunition intact.
+    pub infinite_ammo: Option<bool>,
     /// What a won battle's EXP is multiplied by (default 1).
     pub exp_multiplier: Option<u32>,
     /// What a won battle's BP is multiplied by (default 1).

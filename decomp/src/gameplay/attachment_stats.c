@@ -42,6 +42,8 @@
 #ifdef PC_PORT
 /* PC: what this file links is the interface (pc/ui_layer.h). */
 #include "pc/ui_layer.h"
+#include "item_use.h"
+extern s32 pc_skip_victory_reload(void);
 #endif
 
 /// Byte mask that consumes the PE task's target/self-effect application request.
@@ -1621,7 +1623,7 @@ static void _attachmentUpdateAndDrawHud(HudState* hud)
 
 /// Waits for the battle-end player action, refills weapon supplies and advances.
 ///
-/// Called in `HUD_BATTLE_STEP_WAIT_END_ACTION` with borrowed writable HUD state.
+/// Also handles END_ACTION directly when skipping the victory animation.
 /// End-delay frames tick only while actors run. Ordinary completion is actor
 /// phase 1000; weapon re-equip bypasses that wait and may restore normal
 /// control while preserving the root offset. Reloading requires an equipped
@@ -1629,7 +1631,7 @@ static void _attachmentUpdateAndDrawHud(HudState* hud)
 /// ordinary path also requires a live player task when aim exit is reached.
 /// Keeps the HUD visible for a pending shooting-gallery reset; otherwise
 /// suppresses it before advancing the battle step.
-static inline void _hudWaitForBattleEndAction(HudState* hud)
+static inline void _hudWaitForBattleEndAction(HudState* hud, s32 skipReload)
 {
     enum { HUD_BATTLE_END_ACTION_COMPLETE = 1000 };
     s32                 actionComplete;
@@ -1651,6 +1653,18 @@ static inline void _hudWaitForBattleEndAction(HudState* hud)
             combat->signals.bytes.endDelayFrames = endDelayFrames - 1;
         }
     }
+#ifdef PC_PORT
+    if (skipReload) {
+        // Keep the normal end delay, even if actors are temporarily paused.
+        if (combat->signals.bytes.endDelayFrames != 0 || playerTask == NULL) {
+            return;
+        }
+        // Retain the weapon reset and the ammo change normally applied at the reload cue.
+        playerActorResetWeaponAttack(playerTask, gPlayerStatus.weapon, 0);
+        equipmentLoadPendingConsumable(gPlayerStatus.weapon + (EQUIPMENT_WEAPON_ITEM_FIRST - 1), 0);
+        actionComplete = 1;
+    } else
+#endif
     if (playerTask != NULL) {
         const GameActor* actor = playerTask->work;
 
@@ -1680,7 +1694,7 @@ static inline void _hudWaitForBattleEndAction(HudState* hud)
     if (usesTrainingLevels == 0 || gGameSession->battleResetPending == 0) {
         hud->suppression = HUD_SUPPRESS_ALL;
     }
-    hud->battleStep = hud->battleStep + 1;
+    hud->battleStep = HUD_BATTLE_STEP_RESULTS;
 }
 
 /// Cancels active PE targeting and leaves no queued selection before resuming actors.
@@ -1949,6 +1963,12 @@ void hudUpdateAndDraw(HudState* hud)
                         }
                     }
                 }
+#ifdef PC_PORT
+            } else if (battleStep == HUD_BATTLE_STEP_END_ACTION && pc_skip_victory_reload() &&
+                       stageAreaKey != GAME_LOCATION_KEY(GAME_STAGE_AKROPOLIS, GAME_AREA_MIST_SHOOTING_GALLERY, 0, 0) &&
+                       battleDisplay->demoScene == DISPLAY_DEMO_NONE && !(gGameSession->flowFlags & GAME_SESSION_FLOW_REEQUIP_WEAPON)) {
+                _hudWaitForBattleEndAction(hud, 1);
+#endif
             } else if (battleStep == HUD_BATTLE_STEP_END_ACTION) {
                 SceneCombatState* combat;
                 Task*             endActionPlayerTask;
@@ -1967,7 +1987,7 @@ void hudUpdateAndDraw(HudState* hud)
                 }
                 hud->battleStep = hud->battleStep + 1;
             } else if (battleStep == HUD_BATTLE_STEP_WAIT_END_ACTION) {
-                _hudWaitForBattleEndAction(hud);
+                _hudWaitForBattleEndAction(hud, 0);
             } else if (battleStep == HUD_BATTLE_STEP_RESULTS && viewChangePending == 0) {
                 PlayerStatus*    galleryPlayer;
                 s32              isGalleryTraining;

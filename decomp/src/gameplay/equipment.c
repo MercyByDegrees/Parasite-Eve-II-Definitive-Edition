@@ -16,6 +16,10 @@
 #include "main/mc.h"
 #include "main/wipsys.h"
 
+#ifdef PC_PORT
+extern s32 pc_cheat_infinite_ammo(void);
+#endif
+
 InventoryItemRow* gInventoryIndirectRows;
 
 /// Weapon item ids whose configurations share an inventory ownership limit.
@@ -46,8 +50,15 @@ static inline void _equipmentConsumeLoadedUnit(u8* loadedQuantity, s32 consumabl
 {
     enum { EQUIPMENT_WEAPON_USE_COUNT_MAX = 999999 };
 
-    (*loadedQuantity)--;
-    inventoryConsumeFirstStack(&gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.carriedItems, consumableItemId, 1);
+    // Both supply slots use this path only after validating the loaded unit.
+    // Preserve weapon statistics even when firing costs no ammunition.
+#ifdef PC_PORT
+    if (!pc_cheat_infinite_ammo())
+#endif
+    {
+        (*loadedQuantity)--;
+        inventoryConsumeFirstStack(&gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.carriedItems, consumableItemId, 1);
+    }
     if (*weaponUseCount < EQUIPMENT_WEAPON_USE_COUNT_MAX) {
         (*weaponUseCount)++;
     }
