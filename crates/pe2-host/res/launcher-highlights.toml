@@ -1,41 +1,41 @@
 en = [
   "Fixed potential frame-pacing issues with Knight Golem effects when Smooth Motion is enabled.",
-  "Fixed door delays, widescreen map transitions and distortion during camera shake.",
+  "Fixed stutter at the Fountain, door delays and widescreen glitches during map opening and shake.",
   "Experimental Linux support through Proton.",
 ]
 
 pt = [
   "Corrigimos possíveis falhas de fluidez nos efeitos do Knight Golem com Smooth Motion ativo.",
-  "Corrigimos atrasos nas portas e distorções ao abrir o mapa ou tremer a câmera em tela ampla.",
+  "Corrigimos travadas na Fonte, atrasos nas portas e falhas em tela ampla no mapa e nos tremores.",
   "Suporte experimental ao Linux via Proton.",
 ]
 
 fr = [
   "Correction de possibles saccades des effets du Knight Golem avec Smooth Motion activé.",
-  "Correction des délais aux portes et des déformations en écran large (carte et secousses).",
+  "Correction des saccades ? la fontaine, des portes lentes et des d?fauts en ?cran large.",
   "Prise en charge expérimentale de Linux via Proton.",
 ]
 
 es = [
   "Corregidos posibles tirones en los efectos del Knight Golem con Smooth Motion activado.",
-  "Corregidos retrasos en puertas y distorsiones del mapa y las sacudidas en pantalla panorámica.",
+  "Corregidos tirones en la fuente, demoras en puertas y fallos en pantalla panor?mica.",
   "Compatibilidad experimental con Linux mediante Proton.",
 ]
 
 de = [
   "Mögliche Ruckler bei Knight-Golem-Effekten mit aktiviertem Smooth Motion behoben.",
-  "Verzögerungen an Türen und Breitbildfehler beim Kartenaufruf und bei Kamerabeben behoben.",
+  "Ruckler am Brunnen, lange Wartezeiten an T?ren und Breitbildfehler behoben.",
   "Experimentelle Linux-Unterstützung über Proton.",
 ]
 
 it = [
   "Corretti possibili scatti negli effetti del Knight Golem con Smooth Motion attivo.",
-  "Corretti ritardi alle porte e distorsioni in formato panoramico con la mappa e le scosse.",
+  "Corretti scatti alla fontana, ritardi alle porte e difetti in formato panoramico.",
   "Supporto sperimentale per Linux tramite Proton.",
 ]
 
 zh = [
   "修复了启用 Smooth Motion 时骑士魔像特效可能引起的帧间隔不均问题。",
-  "修复了开门延迟，以及宽屏下打开地图和镜头震动时画面变形的问题。",
+  "??????????????????????????????????????",
   "实验性支持通过 Proton 在 Linux 上运行。",
 ]
