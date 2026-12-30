@@ -266,10 +266,16 @@ pub fn separate_sony_pads(pads: &[PadInfo]) -> bool {
 
 /// gilrs's connected controllers, those of the same name told apart. Asks
 /// Windows about each one: for when they change, not for every frame.
-pub fn connected_pads(gilrs: &Gilrs) -> Vec<PadInfo> {
+pub fn connected_pads(gilrs: &Gilrs, extended_ds4: bool) -> Vec<PadInfo> {
+    let mut ds4_ids = Vec::new();
     let mut pads: Vec<PadInfo> = gilrs
         .gamepads()
-        .filter(|(_, g)| usable(g))
+        .filter(|(id, g)| {
+            if matches!((g.vendor_id(), g.product_id()), (Some(0x054c), Some(0x05c4 | 0x09cc))) {
+                ds4_ids.push(usize::from(*id));
+            }
+            usable(g)
+        })
         .map(|(id, g)| PadInfo {
             id: id.into(),
             name: g.name().to_string(),
@@ -277,8 +283,46 @@ pub fn connected_pads(gilrs: &Gilrs) -> Vec<PadInfo> {
                 || crate::dualsense::controller_name(g.name()) == crate::dualsense::NAME,
         })
         .collect();
+    if extended_ds4 {
+        bind_ds4(&mut pads, &ds4_ids);
+    }
     number_names(&mut pads);
     pads
+}
+
+// Substitute the silent gilrs device in place so existing saved names
+// still work. Never guess which of two controllers owns the HID report.
+pub(crate) const DS4_ID: usize = usize::MAX;
+
+fn bind_ds4(pads: &mut Vec<PadInfo>, ids: &[usize]) {
+    if ids.len() > 1 {
+        return;
+    }
+    if let Some(p) = pads.iter_mut().find(|p| ids.contains(&p.id)) {
+        p.id = DS4_ID;
+    } else {
+        pads.push(PadInfo { id: DS4_ID, name: "DualShock 4".into(), dualsense: false });
+    }
+}
+
+#[test]
+fn extended_ds4_preserves_names_and_other_pads() {
+    let pad = |id| PadInfo { id, name: format!("controller {id}"), dualsense: false };
+    let mut pads = vec![pad(0), pad(1)];
+    bind_ds4(&mut pads, &[0, 1]);
+    assert_eq!(pads, [pad(0), pad(1)]);
+    bind_ds4(&mut pads, &[1]);
+    assert_eq!(pads.len(), 2);
+    assert_eq!(pads[0], pad(0));
+    assert_eq!(pads[1].name, "controller 1");
+    assert_eq!(pads[1].id, DS4_ID);
+    let mut picker = Picker::default();
+    picker.used(Source::Pad(DS4_ID));
+    assert_eq!(picker.pick(Some("controller 0"), NativeState::Off, &pads), Some(Source::Pad(0)));
+    assert_eq!(picker.pick(Some("controller 1"), NativeState::Off, &pads), Some(Source::Pad(DS4_ID)));
+    let mut empty = Vec::new();
+    bind_ds4(&mut empty, &[]);
+    assert_eq!(empty[0].name, "DualShock 4");
 }
 
 /// Whether it has what playing takes. Windows also lists devices that are no
@@ -468,6 +512,9 @@ impl NativePad {
 struct GilrsPads {
     gilrs: Gilrs,
     pads: Vec<PadInfo>,
+    ds4: Option<Pad>,
+    ds4_triggers: [Trigger; 2],
+    ds4_sticks: StickUse,
     /// L2 and R2 of each controller, by id.
     triggers: Vec<[Trigger; 2]>,
     sticks: Vec<StickUse>,
@@ -478,11 +525,12 @@ struct GilrsPads {
 
 impl GilrsPads {
     fn new(gilrs: Gilrs) -> GilrsPads {
-        let pads = connected_pads(&gilrs);
+        let pads = connected_pads(&gilrs, false);
         for p in &pads {
             eprintln!("pe2: input: controller connected: {}", p.name);
         }
-        GilrsPads { gilrs, pads, triggers: Vec::new(), sticks: Vec::new(), rumble: (0, None), effect: None }
+        GilrsPads { gilrs, pads, ds4: None, ds4_triggers: [Trigger::AT_ZERO; 2],
+            ds4_sticks: StickUse::default(), triggers: Vec::new(), sticks: Vec::new(), rumble: (0, None), effect: None }
     }
 
     /// Takes the new events; `used` gets the controllers with a button
@@ -508,12 +556,26 @@ impl GilrsPads {
                 _ => {}
             }
         }
-        if changed {
-            let before = std::mem::replace(&mut self.pads, connected_pads(&self.gilrs));
+        let ds4 = crate::dualsense::ds4::sample();
+        if changed || ds4.is_some() != self.ds4.is_some() {
+            let before = std::mem::replace(&mut self.pads, connected_pads(&self.gilrs, ds4.is_some()));
             for p in self.pads.iter().filter(|p| before.iter().all(|b| b.id != p.id)) {
                 eprintln!("pe2: input: controller connected: {}", p.name);
             }
         }
+        if let Some(pad) = ds4 {
+            let pushed = self.ds4_sticks.update(|a| Some(pad.value(a)));
+            if pushed || pad.pressed_since(self.ds4).next().is_some() {
+                pressed.push(DS4_ID);
+            }
+            let (l2, r2) = pad.triggers();
+            self.ds4_triggers[0].update(l2, limit);
+            self.ds4_triggers[1].update(r2, limit);
+        } else if self.ds4.is_some() {
+            self.ds4_sticks = StickUse::default();
+            self.ds4_triggers = [Trigger::AT_ZERO; 2];
+        }
+        self.ds4 = ds4;
         // All of them, for how a trigger rests to be known once it is read.
         for (id, pad) in self.gilrs.gamepads() {
             let id = usize::from(id);
@@ -536,6 +598,9 @@ impl GilrsPads {
     }
 
     fn publish(&self, id: usize, live: &mut menu::Live, points: Option<WalkRun>) {
+        if id == DS4_ID {
+            return publish_pad(self.ds4, self.ds4_triggers, live, points);
+        }
         let pad = self.gilrs.gamepads().find(|(i, _)| usize::from(*i) == id).map(|(_, p)| p);
         let held = self.triggers.get(id).map_or([None; 2], |t| t.map(|t| t.known()));
         let dead = pad.and_then(|p| p.deadzone(p.axis_code(Axis::LeftStickX)?)).unwrap_or(0.0);

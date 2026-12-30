@@ -2,6 +2,7 @@
 pub mod rumble;
 mod crc;
 mod hid;
+pub(crate) mod ds4;
 use crate::xinput::Pad;
 use std::{
     sync::{Mutex, OnceLock},
@@ -25,6 +26,12 @@ fn decode(b: &[u8], bt: bool) -> Option<(Pad, &'static str, bool)> {
         (false, 1, 64) => (1, 8, 5, "USB"),
         _ => return None,
     };
+    sony_buttons(b, s, k, t, mode)
+}
+
+// The Sony reports share button layout but place the controls at
+// different offsets. Callers validate the complete report first.
+fn sony_buttons(b: &[u8], s: usize, k: usize, t: usize, mode: &'static str) -> Option<(Pad, &'static str, bool)> {
     let face = b[k];
     let aux = b[k + 1];
     let hat = *[1u16, 9, 8, 10, 2, 6, 4, 5, 0].get((face & 15) as usize)?;

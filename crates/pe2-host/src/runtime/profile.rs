@@ -277,6 +277,14 @@ fn cpu_monitor() {
             static SHOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let frames = super::gpu::FRAMES.load(Relaxed);
             eprintln!("[cpu]   pictures: {:.1}/s", (frames - SHOWN.swap(frames, Relaxed)) as f64 / wall);
+            use super::gpu::hw::{PACED_NS, PACE_ERRORS, PACE_WAITS};
+            eprintln!("[cpu]   GPU waits: {:.1}/s, {:.2} ms/s, {} failures since startup",
+                PACE_WAITS.swap(0, Relaxed) as f64 / wall,
+                ms(PACED_NS.swap(0, Relaxed)), PACE_ERRORS.load(Relaxed));
+            if let Some(r) = crate::gfx::get().and_then(|g| g.device.generate_allocator_report()) {
+                eprintln!("[cpu]   GPU allocator: {} MiB in use, {} MiB reserved",
+                    r.total_allocated_bytes >> 20, r.total_reserved_bytes >> 20);
+            }
         }
     }
 }

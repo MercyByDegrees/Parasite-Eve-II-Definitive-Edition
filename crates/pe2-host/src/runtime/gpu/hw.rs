@@ -64,6 +64,13 @@ pub static CAPTURE_SNAPSHOTS: AtomicU64 = AtomicU64::new(0);
 pub static SCRATCH_COPIES: AtomicU64 = AtomicU64::new(0);
 pub static VERTICES: AtomicU64 = AtomicU64::new(0);
 
+/// Native-frame queue backpressure, adapted from PE2PC v0.13.0.
+/// Never wait indefinitely on a stalled or lost device.
+const PACE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(500);
+pub static PACED_NS: AtomicU64 = AtomicU64::new(0);
+pub static PACE_WAITS: AtomicU64 = AtomicU64::new(0);
+pub static PACE_ERRORS: AtomicU64 = AtomicU64::new(0);
+
 const SHADER: &str = r#"
 struct Uniforms { size: vec2<f32>, scale: f32, _pad: f32 };
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -1129,6 +1136,8 @@ pub struct Hw {
     /// group.
     vram_before: Option<wgpu::Texture>,
     vram_replay: Option<(wgpu::Texture, wgpu::BindGroup)>,
+    gpu_pacing: bool,
+    last_frame: Option<wgpu::SubmissionIndex>,
     /// Native VRAM written since the last copy sent to the card, and the
     /// native VRAM recorded primitives sample.
     dirty: Areas,
@@ -1310,6 +1319,8 @@ impl Hw {
             pictures_used: 0,
             vram_before: None,
             vram_replay: None,
+            gpu_pacing: std::env::var("PE2_GPU_PACING").as_deref() != Ok("0"),
+            last_frame: None,
             dirty: Areas(vec![Area::new(0, 0, VRAM_WIDTH as i32, VRAM_HEIGHT as i32)]),
             sampled: Areas::default(),
             stale: Tiles::default(),
@@ -2701,6 +2712,34 @@ impl Hw {
         gfx.queue.submit([encoder.finish()]);
     }
 
+    /// Bound the native render queue independently of window presentation.
+    /// Wait only for the previous native flush. Newer submissions (including
+    /// spare-blank interpolation) may still be running when the wait returns.
+    pub fn wait_previous_frame(&mut self) {
+        let Some(index) = self.last_frame.take() else { return };
+        let start = std::time::Instant::now();
+        let result = self.gfx.device.poll(wgpu::PollType::Wait {
+            submission_index: Some(index),
+            timeout: Some(PACE_TIMEOUT),
+        });
+        PACED_NS.fetch_add(start.elapsed().as_nanos() as u64, Ordering::Relaxed);
+        PACE_WAITS.fetch_add(1, Ordering::Relaxed);
+        if let Err(err) = result {
+            let errors = PACE_ERRORS.fetch_add(1, Ordering::Relaxed) + 1;
+            if errors.is_power_of_two() {
+                eprintln!("pe2: GPU frame wait failed ({errors}): {err:?}");
+            }
+        }
+    }
+
+    pub fn mark_native_frame(&mut self) {
+        if self.gpu_pacing {
+            debug_assert!(self.last_frame.is_none());
+            // Include pending VRAM writes even when flush had no draw calls.
+            self.last_frame = Some(self.gfx.queue.submit([]));
+        }
+    }
+
     // ---- frames in between ------------------------------------------------
 
     /// Keeps what each frame runs, from now on (see `take_frame`).
@@ -2995,6 +3034,42 @@ mod tests {
 
     #[test]
     #[ignore = "requires a GPU, run alone"]
+    fn dependent_strips_bound_gpu_queue() {
+        use crate::runtime::gpu;
+        gpu::start();
+        let mut guard = gpu::GPU.lock().unwrap();
+        let g = guard.as_mut().unwrap();
+        assert!(g.hw.gpu_pacing);
+        let st = DrawState { area_x2: 319, area_y2: 239, tex_depth: 2, ..Default::default() };
+        let sh = Shading { textured: true, raw_texture: true, gouraud: false, semi_transparent: false,
+            clut_x: 0, clut_y: 0, uv_limits: None };
+        let waits = PACE_WAITS.load(Ordering::Relaxed);
+        let errors = PACE_ERRORS.load(Ordering::Relaxed);
+        let passes = PASSES.load(Ordering::Relaxed);
+        g.hw.stop_keeping_frames();
+        for n in 0..48 {
+            // Each row samples the previous one's output. The Knight Golem
+            // snapshot optimization cannot combine these dependent copies.
+            g.state = st;
+            g.command(&[0x60000080 + n, 160 << 16, (1 << 16) | 160]);
+            for row in (1..=160).rev() {
+                g.hw.rectangle(&mut g.vram, &st, &sh, 0, row-1, 160, 1, (128,128,128), 0, row);
+                g.hw.drew(0, row-1, 160, 1);
+            }
+            g.hw.wait_previous_frame();
+            g.hw.flush(&g.vram);
+            g.hw.mark_native_frame();
+        }
+        g.hw.wait_previous_frame();
+        assert_eq!(PACE_WAITS.load(Ordering::Relaxed) - waits, 48);
+        assert_eq!(PACE_ERRORS.load(Ordering::Relaxed), errors);
+        let total = PASSES.load(Ordering::Relaxed) - passes;
+        assert!(total >= 48 * 160);
+        eprintln!("48 dependent frames, {total} passes, {} us waiting", PACED_NS.load(Ordering::Relaxed)/1000);
+    }
+
+    #[test]
+    #[ignore = "requires a GPU, run alone"]
     fn offscreen_capture_is_snapshotted_once() {
         use crate::runtime::gpu;
         gpu::start();
@@ -3103,6 +3178,8 @@ mod tests {
         use std::time::Instant;
         gpu::start();
         let mut count = 0;
+        let waits = PACE_WAITS.load(Ordering::Relaxed);
+        let errors = PACE_ERRORS.load(Ordering::Relaxed);
         let mut rebuilding = true;
         let mut late = 0;
         let last = if staging { 121 } else { 120 };
@@ -3189,6 +3266,15 @@ mod tests {
             eprintln!("late blanks including warmup: {late}");
             assert!(count + 2 * late >= 120);
         }
+        // One marker per native frame, none for the intervening blanks.
+        let expected = if std::env::var("PE2_GPU_PACING").as_deref() == Ok("0") {
+            0
+        } else {
+            last as u64 + u64::from(staging) // final visible transfer is also native
+        };
+        assert_eq!(PACE_WAITS.load(Ordering::Relaxed) - waits, expected);
+        assert_eq!(PACE_ERRORS.load(Ordering::Relaxed), errors);
+        eprintln!("native GPU waits: {expected}, time: {} us", PACED_NS.load(Ordering::Relaxed) / 1000);
         eprintln!("split latch returned {count}/120 intermediate pictures");
         assert!(count >= 110);
     }

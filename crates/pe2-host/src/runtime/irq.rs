@@ -123,7 +123,7 @@ pub fn start() {
     if super::trace("hang") || super::trace("prof") {
         super::profile::start(game_thread);
     }
-    if super::trace("cpu") {
+    if super::trace("cpu") || option_env!("PE2_FOUNTAIN_TEST").is_some() {
         super::profile::start_cpu_monitor();
     }
     let handle = std::thread::Builder::new()

@@ -30,6 +30,7 @@ pub(super) struct Controllers {
     xinput: Option<xinput::XInput>,
     slots: [Option<Pad>; 4],
     native: Option<Pad>,
+    ds4: Option<Pad>,
     recent: Option<String>,
     // A manual switch remains stable through navigation and Save. On the
     // next startup it is a remembered choice, so either pad can take over.
@@ -68,13 +69,14 @@ fn selected<'a>(items: &'a [(String, String)], preferred: &str, recent: Option<&
 impl Controllers {
     pub fn new(saved: &str) -> Self {
         let (gilrs, xinput) = xinput::open_controllers();
-        let pads = gilrs.as_ref().map(gamepad::connected_pads).unwrap_or_default();
+        let pads = gilrs.as_ref().map(|g| gamepad::connected_pads(g, false)).unwrap_or_default();
         Self {
             gilrs,
             pads,
             xinput,
             slots: [None; 4],
             native: None,
+            ds4: None,
             recent: controller_history::last().or_else(|| (!saved.is_empty()).then(|| saved.to_owned())),
             manual: None,
             pending: None,
@@ -116,9 +118,16 @@ impl Controllers {
                     _ => {}
                 }
             }
-            if changed {
-                self.pads = gamepad::connected_pads(g);
+            let ds4 = dualsense::ds4::sample();
+            if changed || ds4.is_some() != self.ds4.is_some() {
+                self.pads = gamepad::connected_pads(g, ds4.is_some());
             }
+            if let Some(pad) = ds4
+                && let Some(info) = self.pads.iter().find(|p| p.id == gamepad::DS4_ID)
+            {
+                readings.push((info.name.as_str(), Reading::sample(pad, self.ds4)));
+            }
+            self.ds4 = ds4;
             if gamepad::separate_sony_pads(&self.pads) {
                 native = None;
             }

@@ -1901,6 +1901,9 @@ pub fn latch(due: std::time::Instant) -> Option<crate::video::Timing> {
     if let Some(i) = g.interp.as_mut() {
         i.cancel_deferred();
     }
+    // The presentation thread can still use FRONT while a slow GPU
+    // catches up. Spare blanks above never wait on the native frame.
+    g.hw.wait_previous_frame();
     let mut f = FRONT.try_lock().ok()?;
     g.latched = g.generation;
     FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1909,6 +1912,7 @@ pub fn latch(due: std::time::Instant) -> Option<crate::video::Timing> {
     // Whatever is shown, the card catches up once a frame (uploads would
     // pile up while a 24-bit movie is displayed from the VRAM).
     g.hw.flush(&g.vram);
+    g.hw.mark_native_frame();
     f.enabled = d.enabled;
     f.rgb24 = d.rgb24;
     f.lines = d.height as usize;

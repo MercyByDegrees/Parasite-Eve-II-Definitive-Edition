@@ -130,7 +130,10 @@ Debug output:
 - `PE2_RECORD_AUDIO=<file.wav>:<start>:<seconds>` saves what the sound chip
   plays over that span, to check the mix without listening.
 - Performance: `PE2_TRACE=cpu` prints each thread's CPU use every 10 seconds
-  (and interrupt delivery costs); `PE2_TRACE=prof` samples the game thread
+  along with interrupt costs, GPU wait times, and allocator usage when available.
+  `PE2_GPU_PACING=0` disables the native frame queue limit for short diagnostic
+  comparisons. Leave it enabled for normal play to avoid exhausting memory
+  during screen effects. `PE2_TRACE=prof` samples the game thread
   every millisecond into `pe2-prof.bin`, summarized by function with
   `python tools/profile_report.py pe2-prof.bin [--skip SECONDS]` (release
   build: uses `target/i686-pc-windows-msvc/release/deps/pe2.map`).
