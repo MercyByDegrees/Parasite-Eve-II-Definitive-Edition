@@ -1,6 +1,7 @@
 //! Artwork for the status menu and attract demos. Match the console's own sprites and quads
 //! rather than screen positions, so sliding panels and item selection work.
 use super::{DrawState, Hw, Shading, Vram};
+use crate::mods::fontsheets::ELEMENTS;
 use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -50,33 +51,33 @@ pub(super) fn panel(st: &DrawState, sh: &Shading, size: (i32, i32)) -> Option<Ar
 }
 
 pub(super) fn label(st: &DrawState, sh: &Shading, rect: (i32, i32, i32, i32)) -> bool {
-    menu(st, sh)
-        && st.tex_depth == 0
-        && !st.rect_flip_x
-        && !st.rect_flip_y
-        && !sh.raw_texture
-        && matches!(
-            (sh.clut_x, sh.clut_y, rect),
-            (32, 240, (56, 96, 64, 8))
-                | (80, 242, (16, 88, 24, 8) | (120, 80, 32, 8))
-                | (96, 242, (40 | 72, 88, 32, 8))
-        )
+    if !menu(st, sh) || st.tex_depth != 0 || st.rect_flip_x || st.rect_flip_y || sh.raw_texture {
+        return false;
+    }
+    caption(sh.clut_x, sh.clut_y, rect, || {
+        static ORIGINAL: OnceLock<[bool; ELEMENTS.len()]> = OnceLock::new();
+        *ORIGINAL.get_or_init(|| ELEMENTS.map(|(_, word)| crate::mods::strings::translated(word) == word))
+    })
+}
+
+// Aya's name shares captions.png with the four elements. Only translated
+// cells should fall through to the localized font sheet.
+fn caption(x: i32, y: i32, rect: (i32, i32, i32, i32), original: impl FnOnce() -> [bool; ELEMENTS.len()]) -> bool {
+    match (x, y, rect) {
+        (32, 240, (56, 96, 64, 8)) => true,
+        (80, 242, (16 | 120, _, _, _)) | (96, 242, (40 | 72, _, _, _)) => {
+            let (u, v, w, h) = rect;
+            let cell = [u as usize, v as usize, w as usize, h as usize];
+            ELEMENTS.iter().position(|&(area, _)| area == cell).is_some_and(|i| original()[i])
+        }
+        _ => false,
+    }
 }
 
 impl Hw {
     pub(super) fn interface_page(&mut self, vram: &mut Vram, art: Art) -> Option<u32> {
         if !crate::mods::enabled() {
             return None;
-        }
-        if art == Art::Labels {
-            static ORIGINAL_NAMES: OnceLock<bool> = OnceLock::new();
-            if !*ORIGINAL_NAMES.get_or_init(|| {
-                crate::mods::fontsheets::ELEMENTS
-                    .iter()
-                    .all(|(_, word)| crate::mods::strings::translated(word) == *word)
-            }) {
-                return None;
-            }
         }
         // The normal page lookup subtracts 'top' from the absolute VRAM Y.
         // Icons in the same slot change with the CLUT. Each of our rows
@@ -171,6 +172,20 @@ mod tests {
         let (logo, shadow) = pic.rgba.split_at(512 * 1024 * 4);
         assert!(logo.chunks_exact(4).any(|p| p[3] >= 128));
         assert!(shadow.chunks_exact(4).all(|p| p[3] == 0));
+    }
+
+    #[test]
+    fn translated_elements_keep_ayas_hd_name() {
+        let translated = || [false; 4];
+        assert!(caption(32, 240, (56, 96, 64, 8), translated));
+        assert!(!caption(32, 240, (56, 96, 63, 8), translated));
+        for (i, ([u, v, w, h], _)) in ELEMENTS.into_iter().enumerate() {
+            let rect = (u as i32, v as i32, w as i32, h as i32);
+            let x = [80, 96, 96, 80][i];
+            assert!(!caption(x, 242, rect, translated));
+            assert!(caption(x, 242, rect, || [true; 4]));
+            assert!(!caption(x, 242, rect, || std::array::from_fn(|j| j != i)));
+        }
     }
 
     #[test]
