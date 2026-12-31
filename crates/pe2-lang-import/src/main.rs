@@ -1,8 +1,9 @@
 //! pe2-lang-import: makes a PE2PC language mod from your own discs of
-//! another release of Parasite Eve II (French, German, Spanish, Italian or
-//! Japanese). PE2PC plays the USA discs; this puts the release's dialogue,
+//! another release of Parasite Eve II (French, German, Spanish, Italian,
+//! Japanese or European English). PE2PC plays the USA discs; this puts the release's dialogue,
 //! menus, items, pictures of text, loading captions and movies with text
-//! (of the Japanese one, its dialogue and movies with text) over them, as a
+//! (of the Japanese one, its dialogue and movies with text; of the English
+//! one, its dialogue) over them, as a
 //! mod in PE2PC's mods folder. Nothing of the game is in
 //! this program: all comes from the player's discs, through PE2PC's
 //! extract (`pe2 --extract`).
@@ -12,23 +13,15 @@
 //! mod from two extracts already made (each `pe2 --extract
 //! files,textures,texts` in a data folder of its own, PE2_HOME).
 
-mod dialogue;
-mod dumps;
 mod gui;
 mod i18n;
-mod import;
-mod japanese;
-mod lang;
 mod pe2pc;
 mod pipeline;
-mod py;
-mod release;
-mod strings;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+use pe2_lang_import::{Result, import, lang};
 
 const USAGE: &str = "usage: pe2-lang-import [--pe2 <PE2PC's program>]   (the window)
        pe2-lang-import run [--pe2 <PE2PC's program>] --usa <disc 1> <disc 2> --release <disc 1> <disc 2>

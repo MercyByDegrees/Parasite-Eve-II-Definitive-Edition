@@ -32,9 +32,15 @@ const MAX_TEXT: usize = 4096;
 
 /// A translation file (other fields, the original's address, are for people).
 #[derive(Deserialize)]
-struct StringsFile {
+pub struct StringsFile {
     #[serde(default)]
     string: Vec<Entry>,
+}
+
+impl StringsFile {
+    pub fn len(&self) -> usize {
+        self.string.len()
+    }
 }
 
 #[derive(Deserialize)]
@@ -66,6 +72,14 @@ struct Table {
 impl Table {
     fn is_empty(&self) -> bool {
         self.by_text.is_empty() && self.by_place.is_empty()
+    }
+
+    /// Puts `over`'s translations before these. A place's translation is
+    /// looked up first, so one here must not hide `over`'s of the same text.
+    fn put_over(&mut self, over: Table) {
+        self.by_place.retain(|_, t| !over.by_text.contains_key(&super::fnv1a(t.0.iter().copied())));
+        self.by_place.extend(over.by_place);
+        self.by_text.extend(over.by_text);
     }
 }
 
@@ -157,9 +171,6 @@ fn with_lines(original: &[u8], text: &[u8], what: &str) -> Vec<(usize, Translati
 /// contents).
 fn mod_files() -> Vec<(String, StringsFile)> {
     let mut out = Vec::new();
-    if !super::enabled() {
-        return out;
-    }
     for m in super::installed().into_iter().filter(|m| m.enabled).rev() {
         let root = m.dir.join("strings");
         for path in crate::pack_store::files(&root).unwrap_or_default() {
@@ -176,6 +187,63 @@ fn mod_files() -> Vec<(String, StringsFile)> {
                 }
                 Err(err) => eprintln!("pe2: mods: {}: {err}", path.display()),
             }
+        }
+    }
+    out
+}
+
+/// The selected game language's translation files, as `mod_files` gives the
+/// mods'. They come after those, and win.
+fn language_files() -> Vec<(String, StringsFile)> {
+    crate::pack_store::language::active().and_then(|p| from_language(p).ok()).unwrap_or_default().0
+}
+
+/// A language pack's translation files, and how many texts were left out
+/// (they stay English).
+pub fn from_language(
+    pack: &crate::pack_store::language::Pack,
+) -> Result<(Vec<(String, StringsFile)>, usize), String> {
+    let (mut out, mut skipped) = (Vec::new(), 0);
+    for (rel, text) in pack.texts("strings") {
+        let mut file: StringsFile = toml::from_str(text).map_err(|e| format!("strings/{rel}: {e}"))?;
+        file.string.retain(|e| !e.text.is_empty());
+        let all = file.string.len();
+        let whole_file = text_file(rel).is_some();
+        file.string.retain(|e| valid_entry(e, whole_file));
+        skipped += all - file.string.len();
+        if !file.string.is_empty() {
+            out.push((rel.to_string(), file));
+        }
+    }
+    Ok((out, skipped))
+}
+
+/// Whether a language pack's text can take its original's place: the same
+/// printf conversions, and no longer than the game has room for. The game
+/// appends some short words (" times") to numbers in 32-byte buffers.
+fn valid_entry(e: &Entry, whole_file: bool) -> bool {
+    let (original, text) = (encode(&e.original), encode(&e.text));
+    let room = match original.len() {
+        _ if whole_file => MAX_TEXT - 1,
+        0..=8 => 24,
+        _ => 1024,
+    };
+    !original.is_empty()
+        && original.len() < MAX_TEXT
+        && text.len() <= room
+        && !text.iter().any(|&b| b < b' ' && !matches!(b, b'\n' | b'\r'))
+        && (!e.here_only || e.at.is_some())
+        && conversions(&original) == conversions(&text)
+}
+
+/// The printf conversions of `text` (`%d`, `%3d`), in order.
+fn conversions(text: &[u8]) -> Vec<&[u8]> {
+    let mut out = Vec::new();
+    for (i, _) in text.iter().enumerate().filter(|(_, b)| **b == b'%') {
+        let rest = &text[i + 1..];
+        let end = rest.iter().position(|b| !matches!(b, b'-' | b'.' | b'0'..=b'9')).unwrap_or(rest.len());
+        if rest.get(end).is_some_and(u8::is_ascii_alphabetic) {
+            out.push(&text[i..i + end + 2]);
         }
     }
     out
@@ -208,11 +276,17 @@ const OWN_LANGUAGES: [(&str, &str); 5] = [
 ];
 
 fn read() -> Table {
-    let mut table = Table::default();
     // PE2PC's own screens in the launcher's language first: the mods' come
     // after, and win where they translate the same text.
     let own = own_language().map(|f| ("res/lang".to_string(), f));
-    for (rel, file) in own.into_iter().chain(mod_files()) {
+    let mut table = table_of(own.into_iter().chain(mod_files()));
+    table.put_over(table_of(language_files().into_iter()));
+    table
+}
+
+fn table_of(files: impl Iterator<Item = (String, StringsFile)>) -> Table {
+    let mut table = Table::default();
+    for (rel, file) in files {
         if text_file(&rel).is_some() {
             continue;
         }
@@ -238,6 +312,16 @@ pub struct FileText {
     pub chunk: usize,
     pub original: Vec<u8>,
     pub bytes: Vec<u8>,
+    /// From the selected game language, not a mod.
+    pub language: bool,
+}
+
+impl FileText {
+    /// Whether `payload`, a chunk of the disc's, holds the original.
+    pub fn replaces(&self, payload: &[u8]) -> bool {
+        let text: Vec<u8> = payload.iter().copied().take_while(|&b| b != 0).filter(|&b| b != b'\r').collect();
+        encode(&decode(&text)) == self.original
+    }
 }
 
 /// The disc's text files the mods translate (files.rs serves them in place
@@ -245,7 +329,8 @@ pub struct FileText {
 /// whole file, so a translation may have any number of lines.
 pub fn file_texts() -> Vec<FileText> {
     let mut out: Vec<FileText> = Vec::new();
-    for (rel, file) in mod_files() {
+    let mods = mod_files().into_iter().map(|f| (f, false));
+    for ((rel, file), language) in mods.chain(language_files().into_iter().map(|f| (f, true))) {
         let Some((key, chunk)) = text_file(&rel) else { continue };
         let Some(entry) = file.string.iter().find(|e| !e.text.is_empty()) else { continue };
         let original = encode(&entry.original).into_iter().filter(|&b| b != b'\r').collect();
@@ -259,7 +344,7 @@ pub fn file_texts() -> Vec<FileText> {
         }
         bytes.push(0);
         out.retain(|t| (t.key.as_str(), t.chunk) != (key, chunk));
-        out.push(FileText { key: key.to_string(), chunk, original, bytes });
+        out.push(FileText { key: key.to_string(), chunk, original, bytes, language });
     }
     out
 }
@@ -642,6 +727,57 @@ mod tests {
                 assert!(given.contains(&o.as_str()), "res/lang/{code}.toml: {o:?} not translated");
             }
         }
+    }
+
+    /// A language pack's text is used only where it is safe in its
+    /// original's place.
+    #[test]
+    fn language_texts_are_checked() {
+        use crate::pack_store::language::Pack;
+        let long = "x".repeat(25);
+        let text = format!(
+            "[[string]]\noriginal = 'Option'\ntext = 'Optionen'\n\
+             [[string]]\noriginal = ' times'\ntext = '{long}'\n\
+             [[string]]\noriginal = 'Room %d here'\ntext = 'Raum %s hier'\n\
+             [[string]]\noriginal = 'Exit'\ntext = ''\n\
+             [[string]]\noriginal = 'Items'\ntext = 'Objekte'\nhere_only = true\n"
+        );
+        let (files, skipped) = from_language(&Pack::of("de", &[("strings/exe/release.toml", text.as_bytes())])).unwrap();
+        assert_eq!((files.len(), files[0].0.as_str(), files[0].1.len(), skipped), (1, "exe/release.toml", 1, 3));
+        assert_eq!(conversions(b"%d of %-3d, 50% %"), [&b"%d"[..], b"%-3d"]);
+        assert!(from_language(&Pack::of("de", &[("strings/a.toml", b"string = 1")])).is_err());
+    }
+
+    /// The game language wins over a mod's translation of the same text,
+    /// one of a single place too; the mod's other texts stay.
+    #[test]
+    fn the_game_language_wins() {
+        let file = |text: &str| vec![("exe/release.toml".to_string(), toml::from_str::<StringsFile>(text).unwrap())];
+        let mut table = table_of(
+            file(
+                "[[string]]\noriginal = 'Option'\ntext = 'mod'\nat = 16\nhere_only = true\n\
+                 [[string]]\noriginal = 'Option'\ntext = 'mod'\n\
+                 [[string]]\noriginal = 'Exit'\ntext = 'mod'\nat = 32\nhere_only = true\n",
+            )
+            .into_iter(),
+        );
+        table.put_over(table_of(file("[[string]]\noriginal = 'Option'\ntext = 'Optionen'\n").into_iter()));
+        assert_eq!(table.by_place.keys().collect::<Vec<_>>(), [&32]);
+        assert_eq!(&*table.by_text[&crate::mods::fnv1a(*b"Option")].1, b"Optionen\0");
+    }
+
+    /// A file's text replaces only a chunk that holds the original.
+    #[test]
+    fn file_texts_know_their_original() {
+        let text = |original: &str| FileText {
+            key: "stage0/file20300".into(),
+            chunk: 0,
+            original: encode(original),
+            bytes: Vec::new(),
+            language: true,
+        };
+        assert!(text("A n° 6\ngun").replaces(b"A n\xB0 6\r\ngun\0rest"));
+        assert!(!text("A gun").replaces(b"Another gun\0"));
     }
 
     /// The small face gets plain letters.

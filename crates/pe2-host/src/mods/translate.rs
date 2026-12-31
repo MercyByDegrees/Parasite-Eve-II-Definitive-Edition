@@ -26,7 +26,7 @@ use serde::Deserialize;
 
 use super::dialogue::{self, Cap};
 
-/// A translation file (other fields, the original text, are for people).
+/// A translation file (other fields are for people).
 #[derive(Deserialize)]
 struct TextFile {
     cap: String,
@@ -39,6 +39,7 @@ struct LineEntry {
     record: usize,
     #[serde(default)]
     text: String,
+    original: Option<String>,
 }
 
 /// CAP file hash -> record -> translated text.
@@ -48,9 +49,6 @@ fn translations() -> &'static Translations {
     static INDEX: OnceLock<Translations> = OnceLock::new();
     INDEX.get_or_init(|| {
         let mut out = Translations::new();
-        if !super::enabled() {
-            return out;
-        }
         // Lowest priority first, so the highest overwrites it.
         for m in super::installed().into_iter().filter(|m| m.enabled).rev() {
             for path in crate::pack_store::files(&m.dir.join("text")).unwrap_or_default() {
@@ -79,6 +77,11 @@ fn translations() -> &'static Translations {
                 }
             }
         }
+        // The player's game language wins, line by line, and does not need
+        // the HD Pack.
+        for (hash, lines) in language() {
+            out.entry(*hash).or_default().extend(lines.iter().map(|(record, text)| (*record, text.clone())));
+        }
         out.retain(|_, lines| !lines.is_empty());
         if !out.is_empty() {
             let lines: usize = out.values().map(HashMap::len).sum();
@@ -86,6 +89,84 @@ fn translations() -> &'static Translations {
         }
         out
     })
+}
+
+/// The selected game language's lines.
+fn language() -> &'static Translations {
+    static LINES: OnceLock<Translations> = OnceLock::new();
+    LINES.get_or_init(|| {
+        let read = crate::pack_store::language::active().map(from_language);
+        read.and_then(Result::ok).unwrap_or_default().0
+    })
+}
+
+/// The longest line of a language pack, in characters.
+const MAX_LINE: usize = 2048;
+
+/// Whether a language pack's line holds only what `encode` can turn into a
+/// line of the game's: no glyph numbers (another release's), and no code
+/// that would read as a glyph or as the line's end.
+fn valid_line(text: &str) -> bool {
+    if text.chars().count() > MAX_LINE || text.chars().any(|c| c.is_control() && c != '\n') {
+        return false;
+    }
+    let mut rest = text;
+    while let Some(start) = rest.find('{') {
+        let Some(len) = rest[start..].find('}') else { return false };
+        let token = &rest[start + 1..start + len];
+        let color = token.strip_prefix("color ").and_then(|n| n.parse::<u16>().ok());
+        let control = (token.len() == 4).then(|| u16::from_str_radix(token, 16).ok()).flatten();
+        if token != "_" && color.is_none_or(|n| n > 31) && !control.is_some_and(|c| (0x8000..0xFFFF).contains(&c)) {
+            return false;
+        }
+        rest = &rest[start + len + 1..];
+    }
+    !rest.contains('}')
+}
+
+/// The characters `text` draws (its tokens left out).
+fn drawn(text: &str) -> impl Iterator<Item = char> + '_ {
+    let mut token = false;
+    text.chars().filter(move |&c| {
+        let inside = token || c == '{';
+        token = inside && c != '}';
+        !inside && c != '\n'
+    })
+}
+
+/// A language pack's lines, and how many were left out: malformed, or with
+/// a character the pack's own font lacks.
+pub fn from_language(pack: &crate::pack_store::language::Pack) -> Result<(Translations, usize), String> {
+    let font = super::capfont::from_language(pack)?.map(|f| f.0);
+    let (mut out, mut skipped) = (Translations::new(), 0);
+    for (name, text) in pack.texts("text").filter(|(name, _)| *name != super::labels::FILE) {
+        let file: TextFile = toml::from_str(text).map_err(|e| format!("text/{name}: {e}"))?;
+        let hex = file.cap.len() == 16 && file.cap.bytes().all(|b| b.is_ascii_hexdigit());
+        let hash = hex.then(|| u64::from_str_radix(&file.cap, 16).ok()).flatten();
+        let hash = hash.ok_or_else(|| format!("text/{name}: cap is not a hash"))?;
+        // A line that reads as the game's stays the game's own.
+        let changed = |l: &LineEntry| !l.text.is_empty() && l.original.as_ref() != Some(&l.text);
+        for line in file.line.into_iter().filter(changed) {
+            let shown = font.as_ref().is_none_or(|f| super::capfont::covers(f, drawn(&line.text)));
+            if shown && valid_line(&line.text) {
+                out.entry(hash).or_default().insert(line.record, line.text);
+            } else {
+                skipped += 1;
+            }
+        }
+    }
+    Ok((out, skipped))
+}
+
+/// The characters the selected game language's lines draw.
+pub fn language_characters() -> impl Iterator<Item = char> {
+    language().values().flat_map(HashMap::values).flat_map(|text| drawn(text))
+}
+
+/// Whether the game's own dialogue letters cannot write the selected game
+/// language (ß, ¿, kana): only a font can.
+pub fn needs_font() -> bool {
+    language_characters().any(|c| !c.is_ascii() && accented(c).is_none())
 }
 
 type Font = HashMap<&'static str, Vec<u8>>;
@@ -467,7 +548,7 @@ fn build(
         }
     }
     // The finer picture of those rows, when the glyphs have one.
-    let fine = matches!(source, Source::Mod).then(|| {
+    let fine = (matches!(source, Source::Mod) && super::above_console()).then(|| {
         let k = super::capfont::SCALE;
         let width = PAGE * k;
         let mut indices = vec![0u8; width * rows * k];
@@ -548,18 +629,27 @@ fn new_lines(
     translation: Option<&HashMap<usize, String>>,
     texts: Option<impl Fn(usize) -> Option<&'static str>>,
 ) -> HashMap<usize, String> {
-    let Some(texts) = texts else { return translation.cloned().unwrap_or_default() };
     cap.lines()
         .into_iter()
         .filter(|line| line.codes.iter().any(|&c| dialogue::is_glyph(c)))
-        .map(|line| {
-            let text = match translation.and_then(|t| t.get(&line.record)) {
-                Some(t) => t.clone(),
-                None => dialogue::text_by(&line.codes, &texts),
+        .filter_map(|line| {
+            let translated = translation.and_then(|t| t.get(&line.record)).filter(|t| {
+                // A line offering other answers would break the scene.
+                choices(&encode(t, |_| 0)).eq(choices(&line.codes))
+            });
+            let text = match (translated, &texts) {
+                (Some(t), _) => t.clone(),
+                (None, Some(texts)) => dialogue::text_by(&line.codes, texts),
+                (None, None) => return None,
             };
-            (line.record, text)
+            Some((line.record, text))
         })
         .collect()
+}
+
+/// The answers a line offers (its 0x81XX controls).
+fn choices(codes: &[u16]) -> impl Iterator<Item = u16> + '_ {
+    codes.iter().copied().filter(|c| c & 0xFF00 == 0x8100)
 }
 
 /// The CAP file the game should use for the one it loaded at `file`: a
@@ -735,6 +825,87 @@ mod tests {
                 5 | 2 << 10
             ]
         );
+    }
+
+    fn text_file(lines: &[(usize, &str)]) -> String {
+        let lines: String =
+            lines.iter().map(|(r, t)| format!("[[line]]\nrecord = {r}\noriginal = 'Hi'\ntext = {}\n", toml::Value::from(*t))).collect();
+        format!("cap = \"00000000000000ab\"\n{lines}")
+    }
+
+    /// A language pack's malformed lines are left out one by one; a line
+    /// that reads as the game's is not a translation.
+    #[test]
+    fn language_lines_are_checked() {
+        use crate::pack_store::language::Pack;
+        for good in ["Où{_}vas-tu ?\n{color 2}Là{8101}", "{FFFE}", "日本"] {
+            assert!(valid_line(good), "{good}");
+        }
+        for bad in ["{g5}", "{FFFF}", "{0101}", "{color 32}", "{x}", "{8101", "a}", "a\u{7}", "{}"] {
+            assert!(!valid_line(bad), "{bad}");
+        }
+        assert!(!valid_line(&"a".repeat(MAX_LINE + 1)));
+        assert_eq!(drawn("a{color 2}b\n{8101}ß").collect::<String>(), "abß");
+
+        let text = text_file(&[(16, "Salut"), (28, "{g5}"), (40, "Hi"), (52, "")]);
+        let pack = Pack::of("fr", &[("text/stage1/101/file0/2-0.toml", text.as_bytes())]);
+        let (lines, skipped) = from_language(&pack).unwrap();
+        assert_eq!(skipped, 1);
+        assert_eq!(lines, HashMap::from([(0xAB, HashMap::from([(16, "Salut".to_string())]))]));
+
+        for broken in ["cap = 'xyz'", "cap = '+0000000000000ab'", "cap ="] {
+            assert!(from_language(&Pack::of("fr", &[("text/a.toml", broken.as_bytes())])).is_err(), "{broken}");
+        }
+    }
+
+    /// A line with a character the pack's own font lacks stays English.
+    #[test]
+    fn language_font_must_cover_its_lines() {
+        use crate::pack_store::language::Pack;
+        let text = text_file(&[(16, "Straße"), (28, "\u{10FFFD}")]);
+        let files = [("fonts/captions.ttf", super::super::capfont::BUILT_IN), ("text/a.toml", text.as_bytes())];
+        let (lines, skipped) = from_language(&Pack::of("ja", &files)).unwrap();
+        assert_eq!((lines[&0xAB].len(), skipped), (1, 1));
+    }
+
+    /// A CAP file of one glyph cell and `lines` of codes.
+    fn cap(lines: &[&[u16]]) -> Vec<u8> {
+        let (glyphs, sequences) = (20u32, 24u32);
+        let texts = sequences + 16 + 12 * lines.len() as u32;
+        let mut records = vec![0u8; 16];
+        records[..2].copy_from_slice(&(lines.len() as u16).to_le_bytes());
+        let mut codes = Vec::new();
+        for line in lines {
+            records.extend_from_slice(&[0; 8]);
+            records.extend_from_slice(&(texts + codes.len() as u32).to_le_bytes());
+            codes.extend(line.iter().chain(&[0xFFFF]).flat_map(|c| c.to_le_bytes()));
+        }
+        codes.resize(codes.len().next_multiple_of(4), 0);
+        let mut out = b"CAP\0\0\0\0\0".to_vec();
+        for at in [glyphs, sequences, texts + codes.len() as u32] {
+            out.extend_from_slice(&at.to_le_bytes());
+        }
+        out.extend_from_slice(&[0, 0, 4, 4]);
+        out.extend(records);
+        out.extend(codes);
+        out.extend_from_slice(&[0; 4]);
+        out
+    }
+
+    /// Translated lines take the original's place only with its choices;
+    /// the others keep their text (in a font) or their codes (without).
+    #[test]
+    fn translations_keep_the_choices() {
+        let bytes = cap(&[&[0, 0x8101], &[0, 0x8102], &[0]]);
+        let cap = Cap::new(&bytes).unwrap();
+        let records: Vec<usize> = cap.lines().iter().map(|l| l.record).collect();
+        assert_eq!(records.len(), 3);
+        let given = HashMap::from([(records[0], "Oui{8101}".to_string()), (records[1], "Non{8101}".to_string())]);
+        let none = None::<fn(usize) -> Option<&'static str>>;
+        assert_eq!(new_lines(&cap, Some(&given), none), HashMap::from([(records[0], "Oui{8101}".to_string())]));
+        let font = new_lines(&cap, Some(&given), Some(|_| Some("A")));
+        assert_eq!(font[&records[0]], "Oui{8101}");
+        assert_eq!((font[&records[1]].as_str(), font[&records[2]].as_str()), ("A{8102}", "A"));
     }
 
     /// A mark is drawn in the fill colour, outlined, centred.

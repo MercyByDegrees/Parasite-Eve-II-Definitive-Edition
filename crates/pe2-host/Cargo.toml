@@ -10,6 +10,7 @@ name = "PE2DE"
 path = "src/main.rs"
 
 [dependencies]
+pe2-lang-import = { path = "../pe2-lang-import", default-features = false }
 ab_glyph = "0.2.32"
 chd = "0.3.4"
 claxon = "0.4"

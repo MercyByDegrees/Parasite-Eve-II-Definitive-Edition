@@ -45,7 +45,7 @@ const BELOW_BASELINE: usize = 3;
 /// `fonts/captions.toml`, all optional.
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
-struct Settings {
+pub struct Settings {
     /// Height of a capital's fill, in page texels (the game's: 9).
     cap_height: Option<f32>,
     /// Texels added between letters (may be negative).
@@ -66,9 +66,14 @@ fn loaded() -> Option<&'static Loaded> {
     static LOADED: OnceLock<Option<Loaded>> = OnceLock::new();
     LOADED
         .get_or_init(|| {
-            let (font, settings) = match mod_font() {
+            // The game language's own font first, at any scale: the game's
+            // letters cannot stand in for kana. Another font only if it can
+            // write the language.
+            let language = crate::pack_store::language::active().and_then(|p| from_language(p).ok().flatten());
+            let mods = || mod_font().filter(|(font, _)| covers(font, super::translate::language_characters()));
+            let (font, settings) = match language.or_else(mods) {
                 Some(found) => found,
-                None if super::fontsheets::enabled() => {
+                None if super::fontsheets::enabled() || super::translate::needs_font() => {
                     let font = FontVec::try_from_vec(BUILT_IN.to_vec()).expect("the built-in font loads");
                     eprintln!("pe2: video: dialogue drawn in the built-in font (DejaVu Sans Bold)");
                     (font, Settings::default())
@@ -81,6 +86,36 @@ fn loaded() -> Option<&'static Loaded> {
             Some(Loaded { font, px, tracking: settings.tracking.unwrap_or(0), weight: settings.weight.unwrap_or(0.0) })
         })
         .as_ref()
+}
+
+/// Whether `font` has a glyph for each of `characters`.
+pub fn covers(font: &FontVec, mut characters: impl Iterator<Item = char>) -> bool {
+    characters.all(|c| c.is_whitespace() || font.glyph_id(c).0 != 0)
+}
+
+/// A language pack's font and its settings, if it has one.
+pub fn from_language(pack: &crate::pack_store::language::Pack) -> Result<Option<(FontVec, Settings)>, String> {
+    let Some((name, bytes)) =
+        ["fonts/captions.ttf", "fonts/captions.otf"].into_iter().find_map(|n| Some((n, pack.bytes(n)?)))
+    else {
+        return Ok(None);
+    };
+    let font = FontVec::try_from_vec(bytes.to_vec()).map_err(|e| format!("{name}: {e}"))?;
+    // `loaded` sizes the font by its H.
+    if font.outline_glyph(font.glyph_id('H').with_scale(100.0)).is_none() {
+        return Err(format!("{name}: no letter H"));
+    }
+    let settings: Settings = match pack.text("fonts/captions.toml") {
+        Some(t) => toml::from_str(t).map_err(|e| format!("fonts/captions.toml: {e}"))?,
+        None => Settings::default(),
+    };
+    let sane = settings.cap_height.is_none_or(|h| (5.0..=12.0).contains(&h))
+        && settings.tracking.is_none_or(|t| (-4..=8).contains(&t))
+        && settings.weight.is_none_or(|w| (-2.0..=2.0).contains(&w));
+    if !sane {
+        return Err("fonts/captions.toml: out of range".into());
+    }
+    Ok(Some((font, settings)))
 }
 
 /// The highest priority mod's font and its settings, with mods on, above

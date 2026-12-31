@@ -17,8 +17,31 @@
       "role": "disc",
       "formats": [{ "type": "file", "extensions": ["chd", "cue"] }],
       "check": { "ids": ["SLUS-01055"] }
+    },
+    {
+      "id": "lang1",
+      "label": "Language Disc 1, .chd or .cue (French, German, Italian, Spanish or Japanese)",
+      "help": "Imports that release's dialogue and menus once. Add both discs of the same language. The US discs are still needed to play. Some text may be missed and stay in English.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["chd", "cue"] }],
+      "check": { "ids": ["SLES-02559", "SLES-02560", "SLES-02561", "SLES-02562", "SLPS-02480"] }
+    },
+    {
+      "id": "lang2",
+      "label": "Language Disc 2, .chd or .cue (the same language as Disc 1)",
+      "help": "Needed with Language Disc 1. Leave both empty to play in English.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["chd", "cue"] }],
+      "check": { "ids": ["SLES-12559", "SLES-12560", "SLES-12561", "SLES-12562", "SLPS-02481"] }
     }
   ],
+  "prepare": {
+    "program": ["PE2DE.exe"],
+    "args": ["--setup-language", "--disc1={input:disc1}", "--disc2={input:disc2}", "--lang1={input:lang1}", "--lang2={input:lang2}"],
+    "label": "Game language from your discs"
+  },
   "start": {
     "program": ["PE2DE.exe"],
     "args": ["--disc1={input:disc1}", "--disc2={input:disc2}"],
@@ -49,6 +72,19 @@
         { "label": "Start game directly", "args": [] },
         { "label": "PE2DE launcher & HD Pack", "args": ["--pe2de-launcher"] }
       ]
+    },
+    {
+      "id": "game_language", "label": "Game language", "group": "General",
+      "help": "Add both discs of a language in Easy Setup first. A language that isn't imported plays in English. Some text may be missed and stay in English.",
+      "choices": [
+        { "label": "English", "set": { "general/game_language": "\"en\"" } },
+        { "label": "Français", "set": { "general/game_language": "\"fr\"" } },
+        { "label": "Deutsch", "set": { "general/game_language": "\"de\"" } },
+        { "label": "Español", "set": { "general/game_language": "\"es\"" } },
+        { "label": "Italiano", "set": { "general/game_language": "\"it\"" } },
+        { "label": "日本語 (dialogue only)", "set": { "general/game_language": "\"ja\"" } }
+      ],
+      "defaults": { "general/game_language": "\"en\"" }
     },
     {
       "id": "retroachievements", "label": "RetroAchievements (Casual)", "group": "General",

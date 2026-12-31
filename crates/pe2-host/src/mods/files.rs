@@ -250,16 +250,16 @@ struct Replacement {
 enum ChunkSource {
     File(PathBuf),
     Made(Vec<u8>),
+    /// The game language's, used only over the text it translates.
+    Language(super::strings::FileText),
 }
 
 /// The file replacements of the mods in use, by file key (higher-priority
 /// mods last, so they win; a mod's own chunk over a translation's).
 fn replacements() -> HashMap<String, Replacement> {
     let mut out: HashMap<String, Replacement> = HashMap::new();
-    if !super::enabled() {
-        return out;
-    }
-    for t in super::strings::file_texts() {
+    let (language, texts): (Vec<_>, Vec<_>) = super::strings::file_texts().into_iter().partition(|t| t.language);
+    for t in texts {
         out.entry(t.key).or_default().chunks.insert(t.chunk, ChunkSource::Made(t.bytes));
     }
     for m in super::installed().into_iter().filter(|m| m.enabled).rev() {
@@ -277,7 +277,18 @@ fn replacements() -> HashMap<String, Replacement> {
             }
         }
     }
+    // Last: the game language wins over a mod's file of the same text.
+    for t in language {
+        let file = out.entry(t.key.clone()).or_default();
+        file.whole = None;
+        file.chunks.insert(t.chunk, ChunkSource::Language(t));
+    }
     out
+}
+
+#[cfg(test)]
+pub(crate) fn replaced() -> Vec<String> {
+    replacements().into_keys().collect()
 }
 
 /// `wanted` with the translated text files' twins: other files of the
@@ -364,6 +375,8 @@ pub fn overrides(disc: &mut dyn Disc, number: usize) -> (Overrides, Starts) {
                 };
                 match source {
                     ChunkSource::Made(b) => chunk.payload = b.clone(),
+                    ChunkSource::Language(t) if t.replaces(&chunk.payload) => chunk.payload = t.bytes.clone(),
+                    ChunkSource::Language(_) => eprintln!("pe2: game language: {} is another text here", f.key),
                     ChunkSource::File(path) => match crate::pack_store::read(path) {
                         Ok(b) => chunk.payload = b,
                         Err(e) => eprintln!("pe2: mods: {}: {e}", path.display()),

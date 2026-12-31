@@ -15,18 +15,18 @@ use crate::dumps::{literal, read_toml, rel, toml_files};
 use crate::py;
 
 static CONTROL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{([0-9A-F]{4})\}").expect("regex"));
-static NOT_READ: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{g\d+\}").expect("regex"));
+pub(crate) static NOT_READ: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{g\d+\}").expect("regex"));
 static END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(\.\.\.|[.?!"\]]|)\s*$"#).expect("regex"));
 static DIGITS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+").expect("regex"));
 const GAP: i32 = -2;
 
-struct Line {
-    record: i64,
-    original: String,
+pub(crate) struct Line {
+    pub record: i64,
+    pub original: String,
     speaker: Option<String>,
 }
 
-fn lines_of(table: &toml::Table) -> Vec<Line> {
+pub(crate) fn lines_of(table: &toml::Table) -> Vec<Line> {
     let lines = table.get("line").and_then(|l| l.as_array()).cloned().unwrap_or_default();
     lines
         .iter()
@@ -40,7 +40,7 @@ fn lines_of(table: &toml::Table) -> Vec<Line> {
         .collect()
 }
 
-fn controls(text: &str) -> Vec<&str> {
+pub(crate) fn controls(text: &str) -> Vec<&str> {
     CONTROL.captures_iter(text).map(|c| c.get(1).map_or("", |m| m.as_str())).collect()
 }
 

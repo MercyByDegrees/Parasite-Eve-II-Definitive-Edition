@@ -1,6 +1,6 @@
 # pe2-lang-import
 
-Play [PE2PC](https://github.com/Snaity-CORE/pe2-pc-port), the PC port of Parasite Eve II, in French, German, Spanish, Italian or Japanese.
+Play [PE2PC](https://github.com/Snaity-CORE/pe2-pc-port), the PC port of Parasite Eve II, in French, German, Spanish, Italian, Japanese or European English.
 
 PE2PC plays the USA discs. This program reads your own discs of another release and turns them into a PE2PC mod with that release's:
 
@@ -11,6 +11,8 @@ PE2PC plays the USA discs. This program reads your own discs of another release 
 - the two movies with text (the title menu's and the prologue's).
 
 From the Japanese release, it takes the dialogue and the three movies with text (also Dryfield's arrival). The menus, items and loading captions stay in English.
+
+From the European English release, it takes the dialogue only.
 
 Nothing from the game comes with this program. Everything is read from your discs.
 
@@ -26,6 +28,7 @@ Nothing from the game comes with this program. Everything is read from your disc
   | Spanish  | SLES-02561  |
   | Italian  | SLES-02562  |
   | Japanese | SLPS-02480/81 |
+  | English (PAL) | SLES-02558 |
 
 - About 2 GB of free space for the time of the import (it is removed afterwards).
 
@@ -64,12 +67,50 @@ For each part of the mod, the import does this:
 
 The speakers' names (`res/<language>/speakers.toml`) are pictures on the discs, written out by hand.
 
+The European English release has the game's own dialogue layout. A line is the game's line at the same record offset of the same file, and is written under the game's CAP hash. A line stays the game's when it is missing there, has other controls (choices, icons), is empty or has a glyph PE2PC cannot read. `report.txt` lists these.
+
 The Japanese release draws each room's dialogue with a glyph picture of its own, holding only the kana and kanji that room needs. PE2PC's extract cannot read these.
 
 - `res/ja/pages.toml` gives each dialogue file's glyph picture.
 - `res/ja/glyphs.toml` gives each glyph's character, keyed by the hash of its picture. The 1775 glyphs were read once, by OCR and by eye.
 - The lines are put into the game's lines in the same place, file by file. A file with a different number of lines, or a line with other choices, stays in English.
 - PE2PC draws them with the mod's font: [Noto Sans JP](https://github.com/notofonts/noto-cjk) Bold, under the SIL Open Font License (`res/ja/OFL.txt`).
+
+## As a library
+
+The importer is also the library `pe2_lang_import`, which PE2DE can link without the window's dependencies:
+
+```toml
+pe2-lang-import = { path = "../pe2-lang-import", default-features = false }
+```
+
+```rust
+let lines: usize = pe2_lang_import::import_language(usa_dumps, other_dumps, out)?; // the error is a String
+```
+
+`usa_dumps` and `other_dumps` are the `dumps` folders of two extracts (the ones that hold `files`). The release is read from its executable. The parts both extracts need:
+
+| Release | `--extract` |
+|---------|-------------|
+| Japanese | `files` |
+| English (PAL) | `files,texts` |
+| French, German, Spanish, Italian | `files,textures,texts` |
+
+What `out` holds after:
+
+```
+mod.toml                         name, description, enabled = true
+report.txt                       what was left out, and why (it quotes the game's lines)
+text/<file>/<chunk>-<n>.toml     dialogue: cap (the USA file's hash), then record and text of each line
+text/speakers.toml               French, German, Spanish, Italian
+strings/, files/, captions.toml  French, German, Spanish, Italian
+fonts/captions.otf, fonts/OFL.txt  Japanese
+```
+
+- `out`'s `text`, `strings`, `files`, `fonts` and `captions.toml` are cleared first, and an error can leave it half made. Use a folder of its own, apart from the dumps, and move it in place on success.
+- No line of dialogue is an error.
+- Movies are not imported by the library.
+- The discs' second executables are not checked: only disc 1's is in an extract.
 
 ## Building
 

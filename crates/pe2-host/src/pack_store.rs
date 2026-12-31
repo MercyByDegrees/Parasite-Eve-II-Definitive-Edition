@@ -11,6 +11,7 @@ use std::{
 
 mod catalog;
 mod delivery;
+pub mod language;
 mod local;
 pub use catalog::{Release, check_installed};
 pub use delivery::{PackCheck, available, download, saved_bytes};

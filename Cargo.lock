@@ -2789,6 +2789,7 @@ dependencies = [
  "lewton",
  "mp4",
  "openh264",
+ "pe2-lang-import",
  "png 0.17.16",
  "pollster 1.0.1",
  "rfd",

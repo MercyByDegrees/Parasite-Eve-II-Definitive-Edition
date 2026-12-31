@@ -10,6 +10,7 @@ mod disc;
 mod discord;
 mod lighting;
 mod gamepad;
+mod game_language;
 mod dualsense;
 mod gfx;
 mod hd_pack;
@@ -350,7 +351,12 @@ fn wrong_disc(images: &[PathBuf], discs: &mut [Box<dyn disc::Disc>]) -> Option<S
             Ok((name, _)) => match disc::iso9660::pe2_disc(&name) {
                 Some(k) if k == n => continue,
                 Some(k) => text.2.replace("{k}", &(k + 1).to_string()),
-                None => text.3.replace("{exe}", &name),
+                None => {
+                    if let Some((region, index)) = disc::iso9660::identify_pe2(&name) {
+                        return Some(format!("{file}: {} Disc {} ({name}). This build requires US discs for play. Regional discs can be used in Settings > General > Game language.", region.label(), index + 1));
+                    }
+                    text.3.replace("{exe}", &name)
+                }
             },
             Err(e) => text.4.replace("{error}", &e.to_string()),
         };
@@ -443,6 +449,12 @@ fn wine_version() -> Option<&'static str> {
 }
 
 fn main() -> ExitCode {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--import-language")) {
+        return game_language::cli();
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--setup-language")) {
+        return game_language::setup();
+    }
     // Reserve the optional player arena before graphics, disc and pack allocations.
     let aya_base = runtime::gpu::pc_aya_base();
     if let Some(code) = launcher_update::entry() {

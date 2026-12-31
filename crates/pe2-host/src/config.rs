@@ -200,6 +200,8 @@ pub struct General {
     /// (mods/strings.rs): "en" (the default), "pt", "fr", "es", "de", "it"
     /// or "zh" (the launcher only; the game's screens stay in English).
     pub language: Option<String>,
+    /// Player-imported language, independent of the launcher UI and HD Pack.
+    pub game_language: Option<String>,
     /// Read and ignored: it turned mods on before they were always on
     /// (kept so older settings files still load).
     pub experimental: Option<bool>,

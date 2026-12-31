@@ -28,7 +28,7 @@ use regex::Regex;
 use crate::Result;
 use crate::dumps::{Listed, Version, listed, literal, rel, toml_files, u32_at};
 use crate::py;
-use crate::strings::Found;
+use crate::strings::{Found, both_short};
 
 fn re(pattern: &str) -> Regex {
     Regex::new(pattern).expect("regex")
@@ -217,7 +217,9 @@ fn pair_records<'a>(
 /// one.
 fn same_form(original: &str, text: &str) -> bool {
     let end = |t: &str| END_MARK.find(t.trim_end_matches(py::is_space)).map(|m| m.as_str().to_string());
-    let first_upper = |t: &str| t.chars().next().is_some_and(|c| py::is_upper(&c.to_string()));
+    // (Spanish opens a question or an exclamation with a mark)
+    let first_upper =
+        |t: &str| t.trim_start_matches(['¿', '¡']).chars().next().is_some_and(|c| py::is_upper(&c.to_string()));
     let ends = |t: &str| (t.chars().next().is_some_and(py::is_space), t.chars().last().is_some_and(py::is_space));
     all(&CODE, original) == all(&CODE, text)
         && all(&DIGITS, original) == all(&DIGITS, text)
@@ -225,6 +227,14 @@ fn same_form(original: &str, text: &str) -> bool {
         && (end(original) == end(text) || (end(original).as_deref() == Some("") && end(text).as_deref() == Some(":")))
         && first_upper(original) == first_upper(text)
         && ends(original) == ends(text)
+}
+
+/// Whether `text`, every letter of it read, is a word the extract does not
+/// list: it leaves out a short one with an accent ("Sí", "Höhle").
+fn short_word(text: &str) -> bool {
+    (2..=8).contains(&text.chars().count())
+        && text.chars().all(char::is_alphabetic)
+        && text.chars().any(|c| !c.is_ascii())
 }
 
 /// Whether `text` may be the translation of one-line `original`: its form
@@ -332,56 +342,106 @@ fn chain_single<'a>(
 /// What strings.rs found: game text -> its translations, their unread
 /// letters read from the other release's own texts. Those not found there,
 /// once, are left out (answered: how many).
-fn pointer_texts(found: &[Found], other_texts: &HashSet<String>) -> (HashMap<String, Vec<String>>, usize) {
+/// The letters strings.rs could not read (`{?<face>-<hash>}`) that the texts
+/// matched tell: each stands for one letter, the same in at least three texts
+/// that only one text there matches. A short one ("Ja") has too few letters
+/// of its own to be found by.
+fn learnt_letters(found: &[Found], other_texts: &HashSet<String>) -> HashMap<String, String> {
+    let mut votes: HashMap<String, HashMap<String, usize>> = HashMap::new();
+    for f in found.iter().filter(|f| UNREAD.is_match(&f.text)) {
+        let (mut body, mut at, mut unread, mut read) = (String::new(), 0, Vec::new(), 0);
+        for m in UNREAD.find_iter(&f.text) {
+            read += f.text[at..m.start()].chars().count();
+            body += &regex::escape(&f.text[at..m.start()]);
+            body += "(.)";
+            unread.push(m.as_str());
+            at = m.end();
+        }
+        read += f.text[at..].chars().count();
+        body += &regex::escape(&f.text[at..]);
+        if read < 4 || read < unread.len() {
+            continue;
+        }
+        let pattern = re(&format!(r"\A{body}\n?\z"));
+        let mut matches = other_texts.iter().filter_map(|t| pattern.captures(t));
+        if let (Some(m), None) = (matches.next(), matches.next()) {
+            for (i, u) in unread.iter().enumerate() {
+                *votes.entry(u.to_string()).or_default().entry(m[i + 1].to_string()).or_default() += 1;
+            }
+        }
+    }
+    votes
+        .into_iter()
+        .filter_map(|(u, letters)| {
+            let total: usize = letters.values().sum();
+            let (letter, n) = letters.into_iter().max_by_key(|(_, n)| *n)?;
+            (n >= 3 && n * 10 >= total * 9).then_some((u, letter))
+        })
+        .collect()
+}
+
+/// The other release's own text that `text`, read for `f`, is.
+fn matched(f: &Found, text: &str, other_texts: &HashSet<String>) -> Option<String> {
+    let lines = text.matches('\n').count();
+    if lines != f.original.matches('\n').count() {
+        return None;
+    }
+    if !UNREAD.is_match(text) {
+        let known = other_texts.contains(text) || (!f.places.is_empty() && short_word(text));
+        return known.then(|| text.to_string());
+    }
+    // its pieces: the letters read, and each unread one
+    let mut parts: Vec<(bool, &str)> = Vec::new();
+    let mut at = 0;
+    for m in UNREAD.find_iter(text) {
+        if m.start() > at {
+            parts.push((false, &text[at..m.start()]));
+        }
+        parts.push((true, m.as_str()));
+        at = m.end();
+    }
+    if at < text.len() {
+        parts.push((false, &text[at..]));
+    }
+    let unread = parts.iter().filter(|p| p.0).count();
+    let read: usize = parts.iter().filter(|p| !p.0).map(|p| py::strip(p.1).chars().count()).sum();
+    if read < 2 || read < unread {
+        return None; // too little read to tell
+    }
+    let body: String =
+        parts.iter().map(|&(u, p)| if u { ".{1,4}".to_string() } else { regex::escape(p) }).collect();
+    let pattern = re(&format!(r"(?s)\A{body}\n?\z"));
+    let mut matches =
+        other_texts.iter().filter(|t| pattern.is_match(t) && t.matches('\n').count() == lines);
+    match (matches.next(), matches.next()) {
+        (Some(only), None) => Some(only.clone()),
+        _ => None,
+    }
+}
+
+/// Also where each was found.
+fn pointer_texts<'a>(
+    found: &'a [Found],
+    other_texts: &HashSet<String>,
+) -> (HashMap<String, Vec<String>>, Vec<(&'a Found, String)>, usize) {
     let mut out: HashMap<String, Vec<String>> = HashMap::new();
+    let mut read = Vec::new();
     let mut left = 0;
-    for f in found {
-        let mut text = f.text.clone();
-        if text.is_empty() {
-            continue;
-        }
-        if text.matches('\n').count() != f.original.matches('\n').count() {
+    let learnt = learnt_letters(found, other_texts);
+    for f in found.iter().filter(|f| !f.text.is_empty()) {
+        // as it was read, else with the letters learnt from the others
+        let filled = || {
+            let text = UNREAD.replace_all(&f.text, |m: &regex::Captures| learnt.get(&m[0]).unwrap_or(&m[0].to_string()).clone());
+            (text != f.text).then(|| matched(f, &text, other_texts)).flatten()
+        };
+        let Some(text) = matched(f, &f.text, other_texts).or_else(filled) else {
             left += 1;
             continue;
-        }
-        if UNREAD.is_match(&text) {
-            // its pieces: the letters read, and each unread one
-            let mut parts: Vec<(bool, &str)> = Vec::new();
-            let mut at = 0;
-            for m in UNREAD.find_iter(&text) {
-                if m.start() > at {
-                    parts.push((false, &text[at..m.start()]));
-                }
-                parts.push((true, m.as_str()));
-                at = m.end();
-            }
-            if at < text.len() {
-                parts.push((false, &text[at..]));
-            }
-            let unread = parts.iter().filter(|p| p.0).count();
-            let read: usize = parts.iter().filter(|p| !p.0).map(|p| py::strip(p.1).chars().count()).sum();
-            if read < 2 || read < unread {
-                left += 1; // too little read to tell
-                continue;
-            }
-            let body: String =
-                parts.iter().map(|&(u, p)| if u { ".{1,4}".to_string() } else { regex::escape(p) }).collect();
-            let pattern = re(&format!(r"(?s)\A{body}\n?\z"));
-            let lines = text.matches('\n').count();
-            let matches: Vec<&String> =
-                other_texts.iter().filter(|t| pattern.is_match(t) && t.matches('\n').count() == lines).collect();
-            if matches.len() != 1 {
-                left += 1;
-                continue;
-            }
-            text = matches[0].clone();
-        } else if !other_texts.contains(&text) {
-            left += 1;
-            continue;
-        }
+        };
+        read.push((f, text.clone()));
         out.entry(f.original.clone()).or_default().push(text);
     }
-    (out, left)
+    (out, read, left)
 }
 
 /// Code file (its folder under dumps/strings) -> its texts' files (named
@@ -402,6 +462,13 @@ fn code_files(strings: &Path) -> (BTreeMap<String, Vec<PathBuf>>, BTreeMap<Strin
         }
     }
     (code, details)
+}
+
+/// `text` without the tabs that end its lines: the Spanish release's items'
+/// details have one on each, which draws nothing, and PE2DE takes no control
+/// character from a language.
+fn without_end_tabs(text: &str) -> String {
+    text.split('\n').map(|line| line.trim_end_matches('\t')).collect::<Vec<_>>().join("\n")
 }
 
 struct Entry {
@@ -436,7 +503,7 @@ pub fn import(
     let game_texts = texts_of(&mine_code);
 
     // texts of one line: where the other release's code points
-    let (single, unresolved) = pointer_texts(found, &other_texts);
+    let (single, read, unresolved) = pointer_texts(found, &other_texts);
     report.push(format!("{unresolved} texts found where the code points not among the other release's, left out"));
 
     // per code file: the texts of several lines (records) and of one line
@@ -473,6 +540,51 @@ pub fn import(
                 original: m.original.clone(),
                 text: t.original.clone(),
             });
+        }
+    }
+    // Then what the code points at that the lists' order left out. A text of
+    // its own place ("Discard"), for there only. A text out of order (the
+    // Spanish "Do not remove MEMORY CARD." comes before "Overwrite data?"),
+    // when the code points at no other there and at it for nothing else: for
+    // everywhere if found where the game's text is listed, else for where it
+    // was found (the French "Item" is "Objet clef" in one prompt, and stays
+    // "Item" as a title).
+    let mut claims: HashMap<&str, HashSet<&str>> = HashMap::new();
+    for (f, text) in &read {
+        claims.entry(text).or_default().insert(&f.original);
+    }
+    let listed_at: HashMap<&str, u32> = mine_code
+        .values()
+        .flatten()
+        .flat_map(|p| loaded[p].iter())
+        .rev()
+        .map(|t| (t.original.as_str(), at_of(t)))
+        .collect();
+    let given: HashSet<String> = chosen.values().map(|c| c.2.clone()).collect();
+    for (f, text) in &read {
+        let answer = both_short(&f.original, text);
+        if several_lines(&f.original)
+            || (game_texts.contains(text) && !answer)
+            || !plausible(&f.original, text)
+        {
+            continue;
+        }
+        let here = match chosen.get(&f.original) {
+            Some((_, _, main)) => f.own && main != text,
+            None if single[&f.original].len() > 1 => false,
+            None if !answer && (claims[text.as_str()].len() > 1 || given.contains(text)) => false,
+            None => {
+                let listed = listed_at.get(f.original.as_str());
+                if let Some((key, at)) = f.places.iter().find(|p| Some(&p.1) == listed) {
+                    chosen.insert(f.original.clone(), (key.clone(), *at, text.clone()));
+                    continue;
+                }
+                true
+            }
+        };
+        for (key, at) in f.places.iter().filter(|_| here) {
+            let (original, text) = (f.original.clone(), text.clone());
+            entries.entry(key.clone()).or_default().push(Entry { at: *at, here_only: true, original, text });
         }
     }
     // a one-line text's translation applies wherever the game uses it
@@ -520,7 +632,7 @@ pub fn import(
             String::new(),
             "[[string]]".into(),
             format!("original = {}", literal(&m.original)?),
-            format!("text = {}", literal(&t.original)?),
+            format!("text = {}", literal(&without_end_tabs(&t.original))?),
             String::new(),
         ];
         std::fs::write(dest, lines.join("\n"))?;
@@ -758,4 +870,47 @@ fn import_load_captions(
     }
     std::fs::write(out.join("captions.toml"), lines.join("\n"))?;
     Ok(made.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spanish_opening_marks_are_no_letters() {
+        assert!(plausible("Save game data?", "¿Deseas guardar?"));
+        assert!(plausible("Bonus item!!", "¡Otro más!"));
+        assert!(!plausible("Save game data?", "¿deseas guardar?"));
+        // another acronym: not its translation
+        assert!(!plausible("Insufficient MP.", "No te alcanzan los BP."));
+    }
+
+    #[test]
+    fn tabs_that_end_lines_go() {
+        assert_eq!(without_end_tabs("9mm\t\n\t\nA\tB\t"), "9mm\n\nA\tB");
+    }
+
+    #[test]
+    fn short_words_are_not_dropped() {
+        assert!(short_word("Sí") && short_word("Höhle"));
+        // the extract lists one without an accent, so it is found there
+        assert!(!short_word("Nein") && !short_word("¡Sí!") && !short_word("é"));
+        assert!(both_short("Yes", "Ja") && both_short("Off", "No"));
+        assert!(!both_short("Yes", "Nein"));
+    }
+
+    #[test]
+    fn unread_letters_are_learnt_from_longer_texts() {
+        let u = "{?1-ab12}";
+        let texts = |list: [&str; 3]| -> Vec<Found> {
+            let found = |t: &str| Found { original: String::new(), text: t.to_string(), places: Vec::new(), own: false };
+            list.map(found).into()
+        };
+        let other: HashSet<String> = ["Sprache", "Speichern", "Spiel laden", "Ja", "Da"].map(String::from).into();
+        let found = texts([&format!("{u}prache"), &format!("{u}peichern"), &format!("{u}piel laden")]);
+        assert_eq!(learnt_letters(&found, &other), HashMap::from([(u.to_string(), "S".to_string())]));
+        // two texts are too few, and "?a" is both "Ja" and "Da"
+        assert!(learnt_letters(&found[..2], &other).is_empty());
+        assert!(learnt_letters(&texts([&format!("{u}a"); 3]), &other).is_empty());
+    }
 }

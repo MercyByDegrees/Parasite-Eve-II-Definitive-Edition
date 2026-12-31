@@ -42,9 +42,6 @@ fn translations() -> &'static HashMap<String, String> {
     static NAMES: OnceLock<HashMap<String, String>> = OnceLock::new();
     NAMES.get_or_init(|| {
         let mut out = HashMap::new();
-        if !super::enabled() {
-            return out;
-        }
         for m in super::installed().into_iter().filter(|m| m.enabled).rev() {
             let path = m.dir.join("text").join(FILE);
             let Ok(text) = crate::pack_store::text(&path) else { continue };
@@ -53,8 +50,20 @@ fn translations() -> &'static HashMap<String, String> {
                 Err(e) => eprintln!("pe2: mods: {}: {e}", path.display()),
             }
         }
+        // The player's game language wins, with or without the HD Pack.
+        let language = crate::pack_store::language::active().map(from_language);
+        out.extend(language.and_then(Result::ok).unwrap_or_default());
         out
     })
+}
+
+/// A language pack's speakers' names.
+pub fn from_language(pack: &crate::pack_store::language::Pack) -> Result<HashMap<String, String>, String> {
+    let name = format!("text/{FILE}");
+    let Some(text) = pack.text(&name) else { return Ok(HashMap::new()) };
+    let mut names: HashMap<String, String> = toml::from_str(text).map_err(|e| format!("{name}: {e}"))?;
+    names.retain(|_, t| !t.trim().is_empty() && t.chars().count() <= 64 && !t.chars().any(char::is_control));
+    Ok(names)
 }
 
 /// The label of the speaker `name` (as the game's label reads, BALDWIN),
@@ -69,7 +78,8 @@ pub fn label(name: &str, h: usize) -> Option<Arc<Drawn>> {
     if let Some(d) = cache.lock().unwrap().get(&key) {
         return d.clone();
     }
-    let drawn = draw(shown, h).map(Arc::new);
+    // A cell's width is a byte: too long a translation stays English.
+    let drawn = draw(shown, h).filter(|d| d.w < 256).or_else(|| draw(name, h)).map(Arc::new);
     cache.lock().unwrap().insert(key, drawn.clone());
     drawn
 }
@@ -191,6 +201,17 @@ mod tests {
             let rows = (0..half).chain(d.h * SCALE - half..d.h * SCALE);
             assert!(rows.flat_map(|y| (0..fw).map(move |x| y * fw + x)).all(|i| d.fine[i] == BOX));
         }
+    }
+
+    /// Empty and overlong names stay English.
+    #[test]
+    fn language_names() {
+        use crate::pack_store::language::Pack;
+        let text = format!("'POLICE OFFICER' = 'POLICIER'\nAYA = ''\nEVE = '{}'\n", "W".repeat(65));
+        let names = from_language(&Pack::of("fr", &[("text/speakers.toml", text.as_bytes())])).unwrap();
+        assert_eq!(names, HashMap::from([("POLICE OFFICER".to_string(), "POLICIER".to_string())]));
+        assert!(from_language(&Pack::of("fr", &[])).unwrap().is_empty());
+        assert!(from_language(&Pack::of("fr", &[("text/speakers.toml", b"AYA = 3")])).is_err());
     }
 
     #[test]

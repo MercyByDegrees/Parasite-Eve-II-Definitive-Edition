@@ -22,6 +22,8 @@ use std::sync::{Arc, OnceLock};
 use eframe::egui;
 mod controllers;
 mod cover;
+mod discs;
+mod languages;
 mod drag;
 pub(crate) mod news;
 mod pack;
@@ -29,6 +31,7 @@ mod ra_ui;
 pub(crate) use ra_ui::needs_sign_in;
 use pack::PackProgress;
 use cover::Art;
+use discs::check_disc;
 
 use crate::controls::{BUTTONS, RESERVED_KEYS, key_code, key_label, pad_button, pad_label};
 use crate::runtime::memcard;
@@ -463,6 +466,7 @@ fn reward_multiplier(doc: &toml_edit::DocumentMut, key: &str) -> i64 {
 #[derive(Clone)]
 struct Settings {
     language: Lang,
+    game_language: String,
     confirm_exit: bool,
     /// [general] discord: the Discord presence.
     discord: bool,
@@ -532,6 +536,7 @@ impl Settings {
         let enhancement = |section, key| flag(section, key, crate::settings::default_flag(section, key));
         Settings {
             language: Lang::from_code(get("general", "language").and_then(|v| v.as_str())),
+            game_language: get("general", "game_language").and_then(|v| v.as_str()).unwrap_or("en").to_owned(),
             confirm_exit: flag("general", "confirm_exit", true),
             discord: flag("general", "discord", true),
             retroachievements: flag("general", "retroachievements", false),
@@ -639,6 +644,11 @@ impl Settings {
     fn store(&self, doc: &mut toml_edit::DocumentMut) {
         use toml_edit::value;
         doc["general"]["language"] = value(self.language.code());
+        if self.game_language == "en" {
+            if let Some(general) = doc["general"].as_table_like_mut() { general.remove("game_language"); }
+        } else {
+            doc["general"]["game_language"] = value(&self.game_language);
+        }
         doc["general"]["confirm_exit"] = value(self.confirm_exit);
         doc["general"]["discord"] = value(self.discord);
         doc["general"]["retroachievements"] = value(self.retroachievements);
@@ -716,7 +726,7 @@ pub(crate) fn saved_pair() -> Option<[PathBuf; 2]> {
     let discs = &crate::config::get().discs;
     let pair = [discs.disc1.as_ref()?, discs.disc2.as_ref()?];
     for (index, path) in pair.iter().enumerate() {
-        check_disc(path.to_str()?, index, Lang::En).ok()?;
+        check_disc(path.to_str()?, index, Lang::En).1.ok()?;
     }
     Some(pair.map(PathBuf::clone))
 }
@@ -755,23 +765,6 @@ fn discover_pair(root: &Path, identify: impl Fn(&Path) -> Option<usize>) -> Opti
     Some([first?, second?])
 }
 
-/// Whether `path` is the expected disc of Parasite Eve II (USA).
-fn check_disc(path: &str, disc: usize, lang: Lang) -> Result<(), String> {
-    if path.trim().is_empty() {
-        return Err(lang.t("No image chosen.", "Nenhuma imagem escolhida.").into());
-    }
-    // A relative path (a portable setup's) is from the data folder, as the
-    // game reads it (config.rs), not from wherever the launcher started.
-    let path = Path::new(path.trim());
-    let path = if path.is_relative() { crate::paths::user_dir().join(path) } else { path.to_path_buf() };
-    let name = disc_boot_name(&path)?;
-    match crate::disc::iso9660::pe2_disc(&name) {
-        Some(n) if n == disc => Ok(()),
-        Some(other) => Err(format!("{} {}.", lang.t("This is disc", "Este é o disco"), other + 1)),
-        None => Err(format!("{} ({name}).", lang.t("Not Parasite Eve II (USA)", "Não é o Parasite Eve II (USA)"))),
-    }
-}
-
 #[derive(Clone, Copy)]
 enum FileRow {
     Disc(usize),
@@ -803,7 +796,9 @@ struct Launcher {
     /// What Settings or Setup edits, until saved.
     edit: Settings,
     screen: Screen,
+    /// Whether each disc can be played (US only), and what each one is.
     checks: [Option<Result<(), String>>; 2],
+    found: [discs::Found; 2],
     running: Arc<AtomicBool>,
     message: Option<String>,
     /// Controls: the controller tab is shown (else the keyboard's), and the
@@ -812,6 +807,7 @@ struct Launcher {
     capture: Option<(bool, usize)>,
     /// Settings: the tab shown (general, graphics, discs and cards).
     settings_tab: usize,
+    languages: languages::Languages,
     ra_account: ra_ui::Account,
     setup_tab: usize,
     controllers: controllers::Controllers,
@@ -866,10 +862,10 @@ fn egui_key_name(key: egui::Key) -> Option<String> {
     key_code(&name).map(|_| name)
 }
 
-fn start_screen(disc_one: bool, both_discs: bool, managed: bool) -> Screen {
+fn start_screen(disc_one: bool, both_discs: bool, needs_both: bool) -> Screen {
     if !disc_one {
         Screen::Setup(0)
-    } else if managed && !both_discs {
+    } else if needs_both && !both_discs {
         Screen::Setup(1)
     } else {
         Screen::Main
@@ -877,7 +873,7 @@ fn start_screen(disc_one: bool, both_discs: bool, managed: bool) -> Screen {
 }
 
 // Write beside the destination so a failed write can't truncate an existing profile.
-fn replace_text(path: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn replace_text(path: &Path, text: &str) -> std::io::Result<()> {
     use std::{fs, io::Write};
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -937,10 +933,12 @@ impl Launcher {
             saved,
             screen: Screen::Main,
             checks: [None, None],
+            found: [None; 2],
             running: Arc::new(AtomicBool::new(false)),
             message: None,
             pad_tab: false,
             settings_tab: 0,
+            languages: languages::Languages::default(),
             ra_account: ra_ui::Account::default(),
             setup_tab: 0,
             capture: None,
@@ -980,7 +978,9 @@ impl Launcher {
         } else if offering {
             Screen::PackOffer
         } else {
-            start_screen(matches!(launcher.checks[0], Some(Ok(()))), launcher.both_discs_ready(), crate::recomplauncher::managed())
+            // A wrong second disc needs Setup too, though none at all does not.
+            let needs_both = crate::recomplauncher::managed() || !launcher.edit.discs[1].trim().is_empty();
+            start_screen(matches!(launcher.checks[0], Some(Ok(()))), launcher.both_discs_ready(), needs_both)
         };
         launcher.prefill_discs();
         launcher
@@ -1046,7 +1046,11 @@ impl Launcher {
 
     fn recheck(&mut self) {
         let lang = self.lang();
-        self.checks = [0, 1].map(|d| Some(check_disc(&self.edit.discs[d], d, lang)));
+        for (d, path) in self.edit.discs.iter().enumerate() {
+            let (found, check) = check_disc(path, d, lang);
+            self.found[d] = found;
+            self.checks[d] = Some(check);
+        }
         if self.edit.discs == self.saved.discs {
             self.saved_disc_ready = self.required_discs_ready();
         }
@@ -1328,10 +1332,14 @@ impl Launcher {
                 }
             }
         }
+        let regional;
         let status = if self.starting.load(Ordering::SeqCst) {
             lang.t("Starting the game...", "Iniciando o jogo...")
         } else if running {
             lang.t("The game is running.", "O jogo está rodando.")
+        } else if !ready && let Some(region) = discs::unsupported(self.found) {
+            regional = format!("{}: {}", region.label(), lang.t("not playable yet. Choose the US discs in Setup.", "ainda não pode ser jogado. Escolha os discos dos EUA na Configuração inicial."));
+            regional.as_str()
         } else if !ready {
             lang.t("Choose the disc images in Setup.", "Escolha as imagens dos discos na Configuração inicial.")
         } else if self.checks[1].as_ref().is_some_and(|c| c.is_ok()) {
@@ -1384,7 +1392,11 @@ impl Launcher {
             }
             if changed {
                 match row {
-                    FileRow::Disc(d) => self.checks[d] = Some(check_disc(text, d, lang)),
+                    FileRow::Disc(d) => {
+                        let (found, check) = check_disc(text, d, lang);
+                        self.found[d] = found;
+                        self.checks[d] = Some(check);
+                    }
                     FileRow::Card(_) => self.message = None,
                 }
             }
@@ -1403,11 +1415,19 @@ impl Launcher {
                         accent(ui),
                         lang.t("Found.", "Encontrado."),
                     ),
+                    // A regional disc is a good one, only not playable yet.
+                    Some(Err(e)) if self.found[d].is_some_and(|f| f.1 == d) => {
+                        ui.colored_label(ui.visuals().warn_fg_color, e.as_str())
+                    }
                     Some(Err(e)) => ui.colored_label(ui.visuals().error_fg_color, e.as_str()),
                     None => ui.label(""),
                 };
             });
             self.path_row(ui, FileRow::Disc(d));
+        }
+        if let Some(note) = discs::note(self.found, lang) {
+            ui.add_space(4.0);
+            ui.colored_label(ui.visuals().warn_fg_color, note);
         }
         if cards {
             self.cards(ui);
@@ -1627,10 +1647,13 @@ impl Launcher {
         if self.install_job.is_some() { return; }
         if self.screen != Screen::Setup(step) { return; }
         let discs_ok = self.required_discs_ready();
-        if step == 1 && (!discs_ok || (!self.edit.original_presentation && !self.hd_installed && !self.both_discs_ready())) {
+        // The disc rows already explain a regional or mismatched pair.
+        if step == 1 && discs::note(self.found, lang).is_none() && (!discs_ok || (!self.edit.original_presentation && !self.hd_installed && !self.both_discs_ready())) {
             ui.add_space(8.0);
             ui.label(if crate::recomplauncher::managed() {
                 lang.t("Select both US discs to continue.", "Selecione os dois discos dos EUA para continuar.")
+            } else if !discs_ok && matches!(self.checks[0], Some(Ok(()))) {
+                lang.t("Fix Disc 2, or clear it to continue with Disc 1 only.", "Corrija o disco 2 ou deixe-o vazio para continuar só com o disco 1.")
             } else if !discs_ok {
                 lang.t("Select Disc 1 to continue.", "Selecione o disco 1 para continuar.")
             } else {
@@ -1687,7 +1710,8 @@ impl Launcher {
     }
 
     fn required_discs_ready(&self) -> bool {
-        matches!(self.checks[0], Some(Ok(()))) && (!crate::recomplauncher::managed() || self.both_discs_ready())
+        let ok = [0, 1].map(|d| matches!(self.checks[d], Some(Ok(()))));
+        discs::playable(ok, self.edit.discs[1].trim().is_empty(), crate::recomplauncher::managed())
     }
 
     /// Use the last explicit disc check. Setup runs this on every repaint.
@@ -1744,6 +1768,7 @@ impl Launcher {
     }
 
     fn settings_screen(&mut self, ui: &mut egui::Ui) {
+        if self.language_progress(ui) { return; }
         let lang = self.lang();
         ui.heading(lang.t("Settings", "Configurações"));
         ui.add_space(6.0);
@@ -1793,6 +1818,8 @@ impl Launcher {
                     }
                 });
                 ui.add_space(12.0);
+                self.game_language_card(ui);
+                ui.add_space(12.0);
                 card(ui, lang.t("Sound", "Som"), |ui| {
                     let volumes: Vec<(i64, String)> = (0..=10).map(|v| (v * 10, format!("{}%", v * 10))).collect();
                     self.focus.choice(ui, lang.t("Volume", "Volume"), &mut self.edit.volume, &volumes, true);
@@ -1828,7 +1855,7 @@ impl Launcher {
                 card(ui, lang.t("Memory cards", "Memory cards"), |ui| self.cards(ui));
             }
         });
-        if self.screen != Screen::Settings { return; }
+        if self.screen != Screen::Settings || self.languages.busy() { return; }
         to_bottom(ui);
         ui.horizontal(|ui| {
             if self.focus.primary(ui, lang.t("Save", "Salvar"), !self.ra_account.signing_in()) {
@@ -2190,10 +2217,10 @@ impl eframe::App for Launcher {
             self.message = Some(e);
         }
         // B (Circle): back to the main screen without saving.
-        if self.install_job.is_some() && ctx.input(|i| i.viewport().close_requested()) {
+        if (self.install_job.is_some() || self.languages.busy()) && ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
-        if self.screen != Screen::Main && self.capture.is_none() && self.install_job.is_none() && self.nav.contains(&Nav::Back) {
+        if self.screen != Screen::Main && self.capture.is_none() && self.install_job.is_none() && !self.languages.busy() && self.nav.contains(&Nav::Back) {
             if self.screen == Screen::GraphicsDownload {
                 self.go(Screen::Settings);
                 return;
@@ -2597,7 +2624,7 @@ mod tests {
     /// launcher shows.
     #[test]
     fn translations_are_the_launchers_texts() {
-        let source = concat!(include_str!("launcher.rs"), include_str!("launcher/pack.rs"), include_str!("launcher/ra_ui.rs"));
+        let source = concat!(include_str!("launcher.rs"), include_str!("launcher/discs.rs"), include_str!("launcher/languages.rs"), include_str!("launcher/pack.rs"), include_str!("launcher/ra_ui.rs"));
         let all = translations();
         let fr = &all[Lang::Fr.index()];
         assert!(!fr.is_empty());
@@ -2854,6 +2881,8 @@ mod tests {
         s.ra_popup_corner = "bottom-left".into();
         s.ra_popup_seconds = 9;
         s.language = Lang::Pt;
+        assert_eq!(s.game_language, "en");
+        s.game_language = "fr".into();
         s.confirm_exit = false;
         s.aspect_ratio = "16:9";
         s.discord = false;
@@ -2881,6 +2910,11 @@ mod tests {
         assert!(text.contains("# PE2DE saves settings/pe2.toml"), "comments kept");
         let config: crate::config::Config = toml::from_str(&text).expect("the game reads it");
         assert_eq!(config.general.language.as_deref(), Some("pt"));
+        assert_eq!(config.general.game_language.as_deref(), Some("fr"));
+        assert_eq!(Settings::load(&doc).game_language, "fr");
+        s.game_language = "en".into();
+        s.store(&mut doc);
+        assert!(doc["general"].get("game_language").is_none());
         assert_eq!(config.general.confirm_exit, Some(false));
         assert!(doc["general"].get("deck_mode").is_none());
         assert_eq!(config.video.fullscreen, Some(true));

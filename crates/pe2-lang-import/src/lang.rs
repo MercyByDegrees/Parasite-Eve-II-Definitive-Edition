@@ -18,6 +18,8 @@ pub enum Kind {
     /// loading captions and PE2PC's own texts in its language (its
     /// strings/pc/).
     Pal { speakers: &'static str, places: &'static str, own: &'static str },
+    /// The European English release: its dialogue (english.rs).
+    English,
     /// The Japanese release: its dialogue (japanese.rs).
     Japanese,
 }
@@ -34,7 +36,7 @@ pub struct Release {
     pub movies: &'static [(&'static str, &'static str)],
 }
 
-pub const RELEASES: [Release; 5] = [
+pub const RELEASES: [Release; 6] = [
     Release {
         exe: "SLES_025.59",
         folder: "francais",
@@ -82,6 +84,14 @@ pub const RELEASES: [Release; 5] = [
             own: include_str!("../res/it/pc.toml"),
         },
         movies: PAL_MOVIES,
+    },
+    Release {
+        exe: "SLES_025.58",
+        folder: "en-GB",
+        name: "English (PAL version)",
+        description: "Dialogue of the European English version (SLES-02558), imported from the PAL discs.",
+        kind: Kind::English,
+        movies: &[],
     },
     Release {
         exe: "SLPS_024.80",

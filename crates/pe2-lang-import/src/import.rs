@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::Result;
 use crate::dumps::Version;
 use crate::lang::{Kind, Release};
-use crate::{dialogue, japanese, release, strings};
+use crate::{dialogue, english, japanese, release, strings};
 
 /// What the import made.
 pub struct Made {
@@ -22,7 +22,11 @@ pub struct Made {
 pub fn release_of(dumps: &Path) -> Result<&'static Release> {
     let version = Version::open(dumps)?;
     crate::lang::release(&version.exe_name).ok_or_else(|| {
-        format!("{}: not a release this knows (French, German, Spanish, Italian or Japanese)", version.exe_name).into()
+        format!(
+            "{}: not a release this knows (French, German, Spanish, Italian, Japanese or European English)",
+            version.exe_name
+        )
+        .into()
     })
 }
 
@@ -38,6 +42,11 @@ pub fn make(game: &Path, other: &Path, out: &Path, name: Option<&str>) -> Result
             std::fs::remove_dir_all(&dir)?;
         }
     }
+    // (only the European releases write it)
+    let captions = out.join("captions.toml");
+    if captions.exists() {
+        std::fs::remove_file(&captions)?;
+    }
     std::fs::create_dir_all(out)?;
     let mut report = Vec::new();
     let (lines, texts, details, captions, pictures) = match release.kind {
@@ -51,6 +60,9 @@ pub fn make(game: &Path, other: &Path, out: &Path, name: Option<&str>) -> Result
             std::fs::create_dir_all(&dir)?;
             std::fs::write(dir.join("release.toml"), own)?;
             (lines, texts, details, captions, pictures)
+        }
+        Kind::English => {
+            (english::import(&game.join("text"), &other.join("text"), out, name, &mut report)?, 0, 0, 0, 0)
         }
         Kind::Japanese => (japanese::import(game, other, out, &mut report)?, 0, 0, 0, 0),
     };

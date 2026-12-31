@@ -79,6 +79,12 @@ const RECORDS: std::ops::Range<usize> = 16..132;
 pub struct Found {
     pub original: String,
     pub text: String,
+    /// Where it was found: code file (its folder under dumps/strings) and
+    /// address.
+    pub places: Vec<(String, u32)>,
+    /// Whether it is for its places only, others having another ("Discard" in
+    /// French: "Tout jeter" of a window, "Jeter" of an item).
+    pub own: bool,
 }
 
 /// Bytes a text may hold besides ASCII (strings.rs `in_font` in PE2PC): the
@@ -103,9 +109,17 @@ fn address_of(lui: u32, low: u32) -> u32 {
 }
 
 /// An instruction without its immediate or jump target: what stays the
-/// same where another build of the code does the same thing.
+/// same where another build of the code does the same thing. A pointer into
+/// the console's memory is only that: a longer translation puts texts on the
+/// other side of a 64 KB line (0x8010F398 here, 0x801108DC there), which must
+/// not hide the table that points at them.
 fn shape(word: u32) -> u32 {
-    if matches!(word >> 26, 0x02 | 0x03) { word >> 26 } else { word >> 16 }
+    const POINTER: u32 = u32::MAX;
+    match word {
+        0x8001_0000..0x8020_0000 => POINTER,
+        _ if matches!(word >> 26, 0x02 | 0x03) => word >> 26,
+        _ => word >> 16,
+    }
 }
 
 /// A piece of code and data: its words and its `lui`s that a later
@@ -235,6 +249,11 @@ impl<'a> Place<'a> {
         let theirs = self.theirs;
         let mut votes: IndexMap<u32, usize> = IndexMap::new();
         for &offset in self.mine.by_value.get(&at).map_or(&[][..], Vec::as_slice) {
+            // A table of pointers may have moved in another build: its place
+            // there, or a menu's labels each get the next one's text (the
+            // Spanish build's "All", "Select", "Discard", "End").
+            let map = self.code_map.get_or_init(|| CodeMap::new(self.mine.data, self.theirs));
+            let offset = map.to_theirs.get(&offset).copied().unwrap_or(offset);
             if offset + 4 <= theirs.len() {
                 *votes.entry(u32_at(theirs, offset)).or_default() += 1;
             }
@@ -408,6 +427,12 @@ fn load_addresses(dumps: &Path) -> Result<IndexMap<String, u32>> {
         .collect())
 }
 
+/// A short answer and its translation ("Yes", "Off"): another answer may well
+/// share it.
+pub fn both_short(original: &str, text: &str) -> bool {
+    original.chars().count() <= 3 && text.chars().count() <= 3
+}
+
 fn has_letters(text: &str) -> usize {
     text.chars().filter(|c| c.is_alphabetic()).count()
 }
@@ -477,7 +502,9 @@ pub fn import(game: &Version, other: &Version, out: &Path, report: &mut Vec<Stri
             return None;
         }
         // Pointers there that lead elsewhere: no words, or another text.
-        let wrong = has_letters(&text) < has_letters(original).min(2) || originals.contains(&text);
+        // ("Off" is "No" in Spanish, a text of the game's own too)
+        let wrong = has_letters(&text) < has_letters(original).min(2)
+            || (originals.contains(&text) && !both_short(original, &text));
         if wrong || text.chars().any(|c| (c < '\x20' && c != '\n') || c == '\x7f') || text.contains('%') {
             report.push(format!(
                 "{rel} 0x{at:08X}: not its text there, left out\n    here:  {original:?}\n    there: {text:?}"
@@ -529,7 +556,7 @@ pub fn import(game: &Version, other: &Version, out: &Path, report: &mut Vec<Stri
             }
             let text = reader.decode(&raw, None);
             if &text != original {
-                found_texts.push(Found { original: original.clone(), text });
+                found_texts.push(Found { original: original.clone(), text, places: Vec::new(), own: false });
             }
             continue;
         }
@@ -682,14 +709,24 @@ pub fn import(game: &Version, other: &Version, out: &Path, report: &mut Vec<Stri
             py::first_max_by(counts.iter(), |(t, n)| (**n, **t == first)).map(|(t, _)| t.clone()).unwrap_or_default();
         let variants: Vec<&String> = records.iter().map(|r| &r.4).filter(|t| t.to_lowercase() == wanted).collect();
         let main = variants.iter().find(|t| !py::is_upper(t)).unwrap_or(&variants[0]).to_string();
+        let place = |r: &Seen| (r.1.rsplit_once('/').map_or("", |d| d.0).to_string(), r.2);
+        let is_main = |r: &Seen| r.4 == main || (0..FACES.len()).any(|f| reader.decode_in(&r.3, f).text == main);
         let mut shown = false;
-        for (_, _, _, raw, text) in &records {
-            let same = *text == main || (0..FACES.len()).any(|f| reader.decode_in(raw, f).text == main);
+        for &record in &records {
+            let same = is_main(record);
             if same && shown {
                 continue;
             }
-            found_texts
-                .push(Found { original: original.to_string(), text: if same { main.clone() } else { text.clone() } });
+            found_texts.push(Found {
+                original: original.to_string(),
+                text: if same { main.clone() } else { record.4.clone() },
+                places: if same {
+                    records.iter().filter(|r| is_main(r)).map(|r| place(r)).collect()
+                } else {
+                    vec![place(record)]
+                },
+                own: !same,
+            });
             shown = shown || same;
         }
     }
@@ -780,4 +817,18 @@ fn import_pictures(game: &Version, other: &Version, out: &Path) -> Result<usize>
         }
     }
     Ok(copied)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A table of pointers lines up across a 64 KB line; code still tells
+    /// its instructions apart.
+    #[test]
+    fn pointers_have_one_shape() {
+        assert_eq!(shape(0x8010_F398), shape(0x8011_08DC));
+        assert_ne!(shape(0x3C02_8010), shape(0x8010_F398)); // lui v0
+        assert_ne!(shape(0x3C02_8010), shape(0x3C03_8010)); // lui v1
+    }
 }
