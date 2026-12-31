@@ -40,6 +40,18 @@ The launcher checks for pack and launcher updates separately. **Update pack** re
 
 If you updated through the standalone launcher and later want to import the game into a library, extract the full Windows ZIP into a separate folder. Keep `recomplauncher.json` beside `PE2DE.exe` for library setup. The standalone updater can omit that file for compatibility with older versions.
 
+## Game language
+
+**Both US discs are required to play in every language**, even with Original graphics. The game code and enhancements use the US release, and the optional HD Pack matches artwork to its scene data. Other releases store some of that data differently. Importing their text lets you keep the same enhancements and switch languages locally.
+
+English needs no import. For French, German, Italian or Spanish text, use both discs of the matching European release. For Japanese dialogue, use both Japanese discs. Some menus, signs, maps and movie text remain in English.
+
+1. Keep the US discs selected for play. Open **Settings → General → Game language → Import both discs…**.
+2. Hold **Ctrl** and select **Disc 1 and Disc 2 together** in the same window, then choose **Open**. Use CHD images or CUE sheets with their BIN tracks.
+3. Allow about **3–5 minutes** for the first import of each language. Keep the launcher open and the discs available. Choose **Save** when the import finishes. You can switch between installed languages without importing again.
+
+In RecompLauncher Easy Setup, use the separate **Language Disc 1** and **Language Disc 2** fields for the additional pair.
+
 ## Play through RecompLauncher or Quiver!
 
 The same Windows ZIP works standalone and in both libraries. For a local Quiver import, point it at `PE2DE.exe`. Leave **Open the app’s own launcher first** enabled for the Shelter menu. Turn it off for direct play. If Quiver supplies no disc paths, complete PE2DE Setup once with both US discs. Direct play uses that saved pair and returns to Setup if either disc moves. Library launches keep their own data folder and leave executable updates to the library. For a manually added program, update the files yourself.
@@ -55,6 +67,9 @@ With a pack installed, PE2DE checks for a signed artwork update. Choose **Update
 For manual verification, repair or other settings, choose **Game Settings → Startup → On Play → PE2DE launcher & HD Pack**. The default start already includes pack notifications.
 
 ## Enhancements
+
+- **Unlock all game modes** is off by default. In the launcher, enable it under **Settings → Enhancements → Gameplay** to choose Normal, Replay, Bounty, Scavenger or Nightmare from **New Game**. Fresh starts have no completion history or carryover rewards. Load a cleared save to keep earned bonuses.
+- **HD Map Pack 1.1.6** adds new title screens for all four special modes, however you unlock them, and refines the Dryfield saloon bathroom at night.
 
 - **Faster camera cuts.** As Aya moves, the game preloads nearby HD backgrounds and caches them at display size. That gives the next shot a head start even on your first trip through a room.
 - **Faster doors.** The next room can load while the door sound plays. Both speed options let the PC skip PlayStation-era CPU, disc and image decoding delays during loading. Timed scenes keep their pacing so the action stays in sync with the music, including the Brahman intro.

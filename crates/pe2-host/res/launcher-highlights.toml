@@ -1,41 +1,35 @@
 en = [
-  "Stretch widescreen shows the full scene by stretching it to your chosen aspect ratio.",
-  "Infinite ammo keeps loaded rounds and reserves intact when you fire.",
-  "Skip the post-battle reload animation. Aya still reloads from available ammo.",
+  "Import French, German, Italian or Spanish text, or Japanese dialogue, from your discs.",
+  "Both US discs are still required to play. Allow about 3–5 minutes per language on first import.",
+  "Enable Unlock all game modes in the launcher to choose any mode when starting a new game.",
 ]
-
 pt = [
-  "Estique a imagem para ver toda a cena na proporção escolhida.",
-  "Com munição infinita, atirar não gasta a munição da arma nem a reserva.",
-  "Pule a animação de recarga após a batalha. Aya ainda recarrega com a munição disponível.",
+  "Importe textos em francês, alemão, italiano ou espanhol, ou diálogos em japonês, dos seus discos.",
+  "Para jogar, use os dois discos dos EUA. A primeira importação leva cerca de 3 a 5 min por idioma.",
+  "Desbloqueie todos os modos no inicializador para escolher um deles ao iniciar um novo jogo.",
 ]
-
 fr = [
-  "Étirez l’image pour voir toute la scène au format choisi.",
-  "Les munitions infinies préservent le chargeur et les réserves à chaque tir.",
-  "Passez l’animation de fin de combat. Aya recharge toujours avec les munitions disponibles.",
+  "Importez les textes français, allemands, italiens ou espagnols, ou les dialogues japonais.",
+  "Les deux disques US restent nécessaires. Comptez 3 à 5 min par langue au premier import.",
+  "Débloquez tous les modes dans le lanceur pour choisir un mode en début de partie.",
 ]
-
 es = [
-  "Estira la imagen para ver toda la escena en el formato elegido.",
-  "Con munición infinita, disparar no gasta balas del cargador ni de la reserva.",
-  "Omite la animación tras el combate. Aya sigue recargando con la munición disponible.",
+  "Importa textos en francés, alemán, italiano o español, o diálogos en japonés, desde tus discos.",
+  "Se necesitan ambos discos de EE. UU. La primera importación tarda unos 3–5 min por idioma.",
+  "Desbloquea todos los modos en el lanzador para elegir uno al empezar una partida.",
 ]
-
 de = [
-  "Strecke das Bild, um die ganze Szene im gewählten Seitenverhältnis zu sehen.",
-  "Mit endloser Munition bleiben Magazin und Vorrat beim Schießen unverändert.",
-  "Überspringe die Nachladeanimation nach dem Kampf. Aya lädt mit vorhandener Munition nach.",
+  "Importiere französische, deutsche, italienische oder spanische Texte oder japanische Dialoge.",
+  "Beide US-Discs bleiben erforderlich. Plane für den ersten Import je Sprache etwa 3–5 Minuten ein.",
+  "Schalte im Launcher alle Modi frei, um beim Start eines neuen Spiels einen Modus zu wählen.",
 ]
-
 it = [
-  "Estendi l’immagine per vedere tutta la scena nel formato scelto.",
-  "Con le munizioni infinite, sparare non consuma i colpi nel caricatore né le riserve.",
-  "Salta l’animazione dopo lo scontro. Aya ricarica comunque con le munizioni disponibili.",
+  "Importa testi in francese, tedesco, italiano o spagnolo oppure dialoghi in giapponese dai dischi.",
+  "Servono entrambi i dischi USA. La prima importazione richiede circa 3–5 minuti per lingua.",
+  "Sblocca tutte le modalità nel launcher per sceglierne una all'inizio di una nuova partita.",
 ]
-
 zh = [
-  "开启宽屏拉伸后，画面会按所选宽高比拉伸，完整显示场景。",
-  "开启无限弹药后，射击不会消耗已装填的弹药或备用弹药。",
-  "可跳过战斗结束后的装弹动画。只要还有弹药，艾雅仍会自动装填。",
+  "从光盘导入法语、德语、意大利语或西班牙语文本，或日语对白。",
+  "游玩仍需两张美版光盘。首次导入每种语言约需 3 至 5 分钟。",
+  "在启动器中开启“解锁所有游戏模式”，即可在开始新游戏时选择任意模式。",
 ]
