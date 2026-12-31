@@ -4,6 +4,8 @@ use super::{Lang, Launcher, accent, card, egui};
 use crate::game_language::{self, Progress, Step};
 use std::{path::PathBuf, sync::Arc, thread::JoinHandle};
 
+const IMPORT_TIME: &str = "Allow about 3–5 minutes for the first import of each language.";
+
 /// Shown before, during and after an import: what matches no text of the US
 /// game is left in English.
 fn warning(ui: &mut egui::Ui, lang: Lang) {
@@ -77,7 +79,8 @@ impl Launcher {
             });
         }
         ui.add_space(8.);
-        ui.label("This happens once for each language and can take several minutes. Keep the disc files available.");
+        ui.strong(IMPORT_TIME);
+        ui.label("Keep the launcher open and the disc files available until the import finishes.");
         warning(ui, self.lang());
         // the steps change without any input
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
@@ -102,6 +105,7 @@ impl Launcher {
                 import = self.focus.button(ui, "Import both discs…", ready);
             });
             ui.strong("Select Disc 1 and Disc 2 together. Hold Ctrl and click both files before choosing Open.");
+            ui.label(IMPORT_TIME);
             ui.weak("Use CHD or CUE files from the same French, German, Italian, Spanish or Japanese release. Keep both US discs set for play.");
             warning(ui, ui_lang);
             if lang == "en-GB" {

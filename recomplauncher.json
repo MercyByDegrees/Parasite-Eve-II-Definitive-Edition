@@ -21,7 +21,7 @@
     {
       "id": "lang1",
       "label": "Language Disc 1, .chd or .cue (French, German, Italian, Spanish or Japanese)",
-      "help": "Imports that release's dialogue and menus once. Add both discs of the same language. The US discs are still needed to play. Some text may be missed and stay in English.",
+      "help": "Allow about 3–5 minutes for the first import of each language. Add both discs of the same language. Both US discs are still required to play. Some text may stay in English.",
       "role": "dlc",
       "optional": true,
       "formats": [{ "type": "file", "extensions": ["chd", "cue"] }],
