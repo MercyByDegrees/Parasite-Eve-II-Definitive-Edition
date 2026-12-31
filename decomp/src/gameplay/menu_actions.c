@@ -1,3 +1,4 @@
+#include "gameplay/pc_modes.h"
 #include "gameplay/item_menu.h"
 
 #include <psyq/sys/types.h>
@@ -2838,7 +2839,7 @@ void itemMenuPeUpgradeTask(Task* task)
     {                                                                         \
         if (gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.gameMode > 0) {          \
             (costValue) = ((costValue) * 4) / 5;                              \
-        } else if (gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.clearCount > 0) { \
+        } else if (PC_HAS_MODE(gMcSaveData[MEMORY_CARD_SAVE_LIVE].state)) { \
             (costValue) = ((costValue) * 2) / 5;                              \
         }                                                                     \
     }
@@ -3053,7 +3054,7 @@ static void _itemMenuDrawAbilityParameterBar(UiObject* object, s32 abilityId, s3
     if (column == ATTACHMENT_LEVEL_EXP_COST) {
         if (gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.gameMode > 0) {
             rawValue = (rawValue * 4) / 5;
-        } else if (gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.clearCount > 0) {
+        } else if (PC_HAS_MODE(gMcSaveData[MEMORY_CARD_SAVE_LIVE].state)) {
             rawValue = (rawValue * 2) / 5;
         }
         contentRight = object->panel.contentRight.signedValue;
@@ -3094,7 +3095,7 @@ static void _itemMenuDrawAbilityParameterBar(UiObject* object, s32 abilityId, s3
         if (column == ATTACHMENT_LEVEL_EXP_COST) {
             if (gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.gameMode > 0) {
                 rawPreviousValue = (rawPreviousValue * 4) / 5;
-            } else if (gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.clearCount > 0) {
+            } else if (PC_HAS_MODE(gMcSaveData[MEMORY_CARD_SAVE_LIVE].state)) {
                 rawPreviousValue = (rawPreviousValue * 2) / 5;
             }
         }
@@ -3739,7 +3740,7 @@ s32 attachmentGetPackedLevelValue(s32 abilityId, s32 column)
     if (column == ATTACHMENT_LEVEL_EXP_COST) {
         if (gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.gameMode > 0) {
             value = (value * 4) / 5;
-        } else if (gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.clearCount > 0) {
+        } else if (PC_HAS_MODE(gMcSaveData[MEMORY_CARD_SAVE_LIVE].state)) {
             value = (value * 2) / 5;
         }
     }

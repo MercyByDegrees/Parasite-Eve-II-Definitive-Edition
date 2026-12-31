@@ -37,6 +37,8 @@ pub struct Gameplay {
     pub skip_intro: Option<bool>,
     /// Skip the victory animation while retaining the normal ammo refill.
     pub skip_victory_reload: Option<bool>,
+    /// Offer every game mode at the start of a run, independent of rank.
+    pub unlock_all_modes: Option<bool>,
     /// Dialogue that waits for a button shows its lines whole at once, as a
     /// press shows them (the scenes' timed captions keep their pace).
     pub instant_text: Option<bool>,

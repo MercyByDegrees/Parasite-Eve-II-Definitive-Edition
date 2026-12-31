@@ -1,3 +1,4 @@
+#include "gameplay/pc_modes.h"
 #include "stages/akropolis/rooms/mist_shooting_gallery.h"
 
 #include "config.h"
@@ -898,6 +899,11 @@ static void _mistShootingGalleryBonusPanelTask(Task* task)
         object->result = USER_INTERFACE_RESULT_CONFIRM;
     }
 }
+#ifdef PC_PORT
+extern s32 pc_unlock_game_modes(void);
+extern s32 pc_take_new_game_mode(void);
+#endif
+
 /// Replay label in the carryover run-mode selector.
 static const char _gMistShootingGalleryReplayModeLabel[] = "Replay Mode";
 
@@ -944,7 +950,11 @@ static void _mistShootingGalleryModeSelectPanelTask(Task* task)
             list->itemCount                     = COUNT_ALL;
             list->visibleRowCount.unsignedValue = COUNT_ALL;
         }
-        if (gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.demoScene == DEMO_SCENE) {
+        if (gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.demoScene == DEMO_SCENE
+#ifdef PC_PORT
+            || pc_unlock_game_modes()
+#endif
+        ) {
             list->itemCount                     = COUNT_ALL;
             list->visibleRowCount.unsignedValue = COUNT_ALL;
         }
@@ -1268,6 +1278,24 @@ void mistShootingGalleryOpenCarryoverModeMenu(void)
 {
     enum { CARRYOVER_ENTRY_WARP = 7 };
 
+#ifdef PC_PORT
+    // At this point the initial loadout is ready. Only the title's New Game
+    // action can pass a nonzero row. Never scale starter BP as a clear reward.
+    s32 row = pc_take_new_game_mode();
+    McSaveState* save = &gMcSaveData[MEMORY_CARD_SAVE_LIVE].state;
+    if (row >= 1 && row <= 4 && save->clearCount == 0 && save->demoScene == 0 &&
+        gGameSession->location.warp == CARRYOVER_ENTRY_WARP) {
+        save->gameMode = row - 1;
+        if (row == 1) {
+            save->visitFlags |= PC_FRESH_REPLAY;
+        }
+        gPlayerStatus.exp = 0;
+        gPlayerStatus.bp = 0;
+        equipmentRecalculateMaxHp();
+        equipmentRecalculateMaxMp();
+        equipmentRestoreHpMp();
+    }
+#endif
     if ((gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.clearCount > 0) && (gGameSession->location.warp == CARRYOVER_ENTRY_WARP)) {
         displayQueueModeTask(&_gMistShootingGalleryCarryoverModeSessionDesc, 0, 0, STAGE_ENTRY_RELOAD);
     }
@@ -1981,7 +2009,7 @@ static void _mistShootingGalleryMovieSessionTask(Task* task)
     switch (task->state) {
         case MOVIE_SESSION_START:
             SetDispMask(0);
-            if (gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.clearCount == 0) {
+            if (!PC_HAS_MODE(gMcSaveData[MEMORY_CARD_SAVE_LIVE].state)) {
                 task->state = MOVIE_SESSION_PLAY;
                 return;
             }

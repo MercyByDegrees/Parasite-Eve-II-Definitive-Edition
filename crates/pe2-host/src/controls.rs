@@ -197,6 +197,25 @@ pub extern "C" fn pc_skip_victory_reload() -> i32 {
     i32::from(settings::flag(Id::SkipVictoryReload))
 }
 
+// The title and shooting range are separate overlays. Pass the selected
+// row just once, after the game has initialized the fresh inventory.
+static NEW_GAME_MODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pc_unlock_game_modes() -> i32 {
+    i32::from(crate::config::get().gameplay.unlock_all_modes.unwrap_or(false))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pc_set_new_game_mode(row: i32) {
+    NEW_GAME_MODE.store(row, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pc_take_new_game_mode() -> i32 {
+    NEW_GAME_MODE.swap(0, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The most a battle's rewards may be multiplied by.
 const MULTIPLIER_MAX: i64 = 100;
 

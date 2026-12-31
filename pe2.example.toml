@@ -134,6 +134,9 @@ scale = 4
 # Skip the victory reload animation. Aya still reloads from available
 # supplies after battle. Reloads during combat are unchanged.
 # skip_victory_reload = false
+# Choose any mode on New Game, or any carryover mode on a cleared save.
+# Fresh runs have no earned rewards or completion history.
+# unlock_all_modes = false
 # Dialogue that waits for a button shows its lines whole at once, as a
 # press shows them (the scenes' timed captions keep their pace).
 # instant_text = false

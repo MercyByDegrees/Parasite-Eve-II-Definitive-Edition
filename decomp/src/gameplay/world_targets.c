@@ -1,3 +1,4 @@
+#include "gameplay/pc_modes.h"
 #include "world_targets.h"
 #include "scene_combat.h"
 
@@ -1232,7 +1233,7 @@ void sceneResetCombatState(void)
         difficulty         = (u8)save->state.gameMode;
         combat->difficulty = difficulty;
         if (difficulty == SCENE_COMBAT_DIFFICULTY_NORMAL) {
-            if (save->state.clearCount != 0) {
+            if (PC_HAS_MODE(save->state)) {
                 combat->difficulty = SCENE_COMBAT_DIFFICULTY_REPLAY;
             }
         }

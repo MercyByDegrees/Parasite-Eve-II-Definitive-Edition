@@ -786,6 +786,11 @@ mod tests {
     }
 
     #[test]
+    fn mode_unlock_is_launcher_only() {
+        assert!(!DEFS.iter().any(|d| d.section == "gameplay" && d.key == "unlock_all_modes"));
+    }
+
+    #[test]
     fn save_anywhere_is_opt_in_and_shares_the_launcher_key() {
         let (i, d) = def(Id::SaveAnywhere);
         assert_eq!(CATEGORIES[d.category], "Cheats");

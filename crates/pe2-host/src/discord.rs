@@ -115,6 +115,7 @@ fn presence(pt: bool, v: [i32; 10]) -> Card {
     }
     let mode = match mode {
         0 if clears > 0 => "Replay",
+        4 => "Replay", // Display tag for Replay without a prior clear.
         0 => "Normal",
         1 => "Bounty",
         2 => "Scavenger",

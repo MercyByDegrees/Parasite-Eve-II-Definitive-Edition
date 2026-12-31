@@ -1,3 +1,4 @@
+#include "gameplay/pc_modes.h"
 #include "mc.h"
 
 #include <psyq/sys/types.h>
@@ -1719,7 +1720,8 @@ static s32 _mcGridSelect(McWork* work, s32 saving)
             rows[i].number = p->saveNumber;
             rows[i].exp = p->playerExp;
             rows[i].bp = p->playerBp;
-            rows[i].mode = p->gameMode;
+            // 4 is a display-only Replay tag. Never store it as a gameMode.
+            rows[i].mode = PC_REPLAY_START(*p) ? 4 : p->gameMode;
             rows[i].clears = p->clearCount;
             for (j = 0; j < 20; ++j) rows[i].name[j] = work->directory[i].name[j];
         }
@@ -2928,7 +2930,7 @@ void mcDrawFilePreview(UiObject* panelObject, const McWork* work, s32 directoryI
         textDrawString(&timeLabelRequest, gMcPreviewTimeLabel);
         MEMORY_CARD_INIT_PREVIEW_TEXT_REQUEST(timeValueRequest, panelObject->panel.contentOriginX.unsignedValue + 0x28 + x, panelObject->panel.contentOriginY.unsignedValue + y, panelObject->panel.otIndex.signedValue + 1, textColorRgb, TEXT_GLYPH_TABLE_MEDIUM, TEXT_ALIGNMENT_LEFT, TEXT_DRAW_TRANSLUCENT_OUTLINED);
         textDrawString(&timeValueRequest, textFormatPlayTime(numberScratch.text, preview->playTime));
-        if (preview->clearCount > 0) {
+        if (PC_HAS_MODE(*preview)) {
             x = (originX + panelObject->panel.contentRight.signedValue) - 4;
             y = (originY + panelObject->panel.contentBottom.signedValue) - 0xB;
             MEMORY_CARD_INIT_PREVIEW_TEXT_REQUEST(saveLabelScratch.request, panelObject->panel.contentOriginX.unsignedValue + (x - 0x1E), panelObject->panel.contentOriginY.unsignedValue + (y - 2), panelObject->panel.otIndex.signedValue + 1, MEMORY_CARD_PREVIEW_LABEL_RGB, TEXT_GLYPH_TABLE_SMALL, TEXT_ALIGNMENT_RIGHT, TEXT_DRAW_OUTLINED);

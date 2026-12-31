@@ -7,21 +7,24 @@ use ab_glyph::{Font, FontRef, ScaleFont};
 pub(crate) struct Layer {
     panel: Overlay,
     last: Option<Grid>,
+    mode: Option<usize>,
 }
 
 impl Layer {
     pub(crate) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
-        Self { panel: Overlay::new(device, format), last: None }
+        Self { panel: Overlay::new(device, format), last: None, mode: None }
     }
     pub(crate) fn sync(&mut self, gfx: &Gfx, sampler: &wgpu::Sampler) {
         let grid = save_grid::snapshot();
-        if grid == self.last {
+        let mode = save_grid::selected_mode();
+        if grid == self.last && mode == self.mode {
             return;
         }
         self.last = grid;
-        self.panel.visible = grid.map(|g| {
+        self.mode = mode;
+        self.panel.visible = mode.map(render_mode).or_else(|| grid.map(|g| render(&g))).map(|card| {
             gfx.queue.write_buffer(&self.panel.fade, 0, &1f32.to_le_bytes());
-            self.panel.upload(gfx, sampler, render(&g))
+            self.panel.upload(gfx, sampler, card)
         });
     }
     pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, x: u32, y: u32, w: u32, h: u32) {
@@ -176,12 +179,51 @@ impl Canvas {
     }
 }
 
-fn render(g: &Grid) -> Card {
+fn menu_canvas() -> Canvas {
     let (width, height) = (960 * SCALE, 720 * SCALE);
-    let mut c = Canvas {
+    Canvas {
         card: Card { width, height, pixels: vec![0; (width * height * 4) as usize], bubble: false },
         font: FontRef::try_from_slice(crate::mods::fontsheets::HIND).expect("embedded HD menu font"),
-    };
+    }
+}
+
+fn render_mode(row: usize) -> Card {
+    let mut c = menu_canvas();
+    // Cover the title choices underneath, including the bottom Option row.
+    c.fill(0, 0, 960, 720, [0, 0, 0]);
+    let modes = [
+        ("Normal", "Standard", "100", "30", "200", "Play with the original rules and starting supplies."),
+        ("Replay", "Easy", "100", "30", "0", "Learn Parasite Energy abilities at a lower EXP cost."),
+        ("Bounty", "Strong enemies", "100", "30", "0", "Hunt hidden GOLEM soldiers and aim for a high BP score."),
+        ("Scavenger", "Scarce supplies", "100", "10", "0", "Shops have limited stock. Make every shot count."),
+        ("Nightmare", "Very hard", "50", "30", "0", "Start with low health and face the strongest enemies."),
+    ];
+    let (_, difficulty, hp, mp, bp, help) = modes[row];
+    c.panel(68, 138, 480, 340, "NEW GAME", 202, true);
+    for (i, mode) in modes.iter().enumerate() {
+        let y = 182 + i as u32 * 56;
+        if i == row {
+            c.fill(90, y, 437, 52, [34, 114, 1]);
+            c.cursor(76, y + 14);
+        }
+        c.text(mode.0, 111, y + 40, 39., 393, TEXT);
+    }
+    c.panel(552, 138, 340, 340, "BASE STATS", 221, false);
+    for (i, (name, value)) in [("HP", hp), ("MP", mp), ("EXP", "0"), ("BP", bp)].iter().enumerate() {
+        let y = 221 + i as u32 * 55;
+        c.text(name, 584, y, 35., 125, TEXT);
+        c.text(value, 749, y, 35., 110, TEXT);
+    }
+    c.fill(580, 411, 282, 2, [76, 91, 79]);
+    c.text(difficulty, 584, 454, 31., 275, TITLE);
+    c.panel(68, 482, 824, 132, "INFO", 106, false);
+    c.text(help, 94, 548, 31., 771, TEXT);
+    c.text("Load a cleared save to carry over earned rewards.", 94, 590, 26., 771, TITLE);
+    c.card
+}
+
+fn render(g: &Grid) -> Card {
+    let mut c = menu_canvas();
     let used = g.tiles.iter().filter(|t| !matches!(t, Tile::Empty | Tile::New(_))).count();
     c.panel(36, 32, 888, 86, "MEMORY CARD", 255, false);
     c.text(if g.saving { "Save game data." } else { "Load game data." }, 54, 98, 46., 554, TEXT);
@@ -242,7 +284,9 @@ fn render(g: &Grid) -> Card {
             let opening = r.point == 15;
             let mode = if opening {
                 "--"
-            } else if r.clears == 0 {
+            } else if r.mode == 4 {
+                "Replay"
+            } else if r.mode == 0 && r.clears == 0 {
                 "Normal"
             } else {
                 ["Replay", "Bounty", "Scavenger", "Nightmare"].get(r.mode as usize).copied().unwrap_or("--")

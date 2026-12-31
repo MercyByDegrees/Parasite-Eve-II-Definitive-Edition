@@ -1,3 +1,4 @@
+#include "gameplay/pc_modes.h"
 #include "pad_input.h"
 
 #include "common.h"
@@ -619,7 +620,7 @@ void pc_presence_state(s32* out)
     out[5] = gPlayerStatus.hpMax;
     out[6] = gPlayerStatus.mp;
     out[7] = gPlayerStatus.mpMax;
-    out[8] = gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.gameMode;
+    out[8] = PC_REPLAY_START(gMcSaveData[MEMORY_CARD_SAVE_LIVE].state) ? 4 : gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.gameMode;
     out[9] = gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.clearCount;
 }
 #endif

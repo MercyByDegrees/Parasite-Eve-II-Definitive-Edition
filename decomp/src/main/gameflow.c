@@ -218,6 +218,12 @@ void gameFlowLaunchSessionTask(Task* task)
     CdCmdQueue* queue;
     s32         savedVibration;
 
+#ifdef PC_PORT
+    // The title passes its selected row as the second task argument.
+    // Discard any unconsumed choice on load or attract demo startup.
+    extern void pc_set_new_game_mode(s32 row);
+    pc_set_new_game_mode(task->spawnArg1.value == GAME_FLOW_LAUNCH_NEW_GAME ? task->spawnArg2.value : 0);
+#endif
     queue = &gCdCmdQueue;
     if (task->spawnArg1.value == GAME_FLOW_LAUNCH_ATTRACT_DEMO) {
         // Queue a numbered replay once, then wait before restoring its saved state.

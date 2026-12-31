@@ -129,6 +129,63 @@ fn stick_key(raw: u32) -> i32 {
     }
 }
 
+// The New Game panel shares the card selector's stick and button conventions.
+static MODE: Mutex<Option<(usize, i32)>> = Mutex::new(None);
+
+pub(crate) fn selected_mode() -> Option<usize> {
+    MODE.lock().unwrap().map(|(row, _)| row)
+}
+
+fn mode_input(active: &mut Option<(usize, i32)>, key: i32, stick: i32) -> i32 {
+    let Some((row, prev)) = active else {
+        if key != 1 {
+            return -4; // Pass through to the title menu.
+        }
+        *active = Some((0, stick));
+        return MOVED;
+    };
+    let key = if key == 0 && *prev != stick { stick } else { key };
+    *prev = stick;
+    match key {
+        1 | 2 => {
+            let result = if key == 1 { *row as i32 } else { CANCEL };
+            *active = None;
+            result
+        }
+        3 | 4 => {
+            *row = (*row + if key == 3 { 4 } else { 1 }) % 5;
+            MOVED
+        }
+        _ => WAIT,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pc_title_mode_step(key: i32) -> i32 {
+    let _guard = irq::guard();
+    let stick = stick_key(crate::gamepad::STICKS.load(Ordering::Relaxed));
+    mode_input(&mut MODE.lock().unwrap(), key, stick)
+}
+
+#[test]
+fn title_modes_wrap_cancel_and_accept_each_choice() {
+    let mut active = None;
+    assert_eq!(mode_input(&mut active, 4, 0), -4);
+    assert_eq!(mode_input(&mut active, 1, 4), MOVED);
+    assert_eq!(mode_input(&mut active, 0, 4), WAIT);
+    assert_eq!(mode_input(&mut active, 3, 0), MOVED);
+    assert_eq!(active, Some((4, 0)));
+    assert_eq!(mode_input(&mut active, 2, 0), CANCEL);
+    for row in 0..5 {
+        assert_eq!(mode_input(&mut active, 1, 0), MOVED);
+        for _ in 0..row {
+            assert_eq!(mode_input(&mut active, 4, 0), MOVED);
+        }
+        assert_eq!(mode_input(&mut active, 1, 0), row);
+        assert!(active.is_none());
+    }
+}
+
 fn cursor_path() -> std::path::PathBuf {
     crate::paths::user_dir().join("settings/last-card-save.txt")
 }

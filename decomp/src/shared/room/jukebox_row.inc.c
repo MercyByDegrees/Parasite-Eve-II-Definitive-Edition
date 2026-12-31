@@ -1,3 +1,4 @@
+#include "gameplay/pc_modes.h"
 /* Part of the jukebox library; see jukebox.h. */
 
 /// Draws a jukebox track row and publishes a newly confirmed selection to its menu task.
@@ -26,7 +27,7 @@ static void _jukeboxDrawRow(UiList* list, UiObject* object)
     rowScratch = _gJukeboxTrackLists;
 
     listIndex = JUKEBOX_UNCLEARED_TRACK_LIST;
-    if (gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.clearCount != 0) {
+    if (PC_HAS_MODE(gMcSaveData[MEMORY_CARD_SAVE_LIVE].state)) {
         listIndex = gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.gameMode;
     }
     if (attachmentIsTrainingMode() == 0) {

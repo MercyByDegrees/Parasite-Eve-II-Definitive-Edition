@@ -427,13 +427,14 @@ fn translations() -> &'static [HashMap<String, String>] {
 
 /// The [gameplay] options (quality of life): each key,
 /// and its label in English and Portuguese, in GAMEPLAY_CARDS' groups.
-const GAMEPLAY: [(&str, &str, &str); 11] = [
+const GAMEPLAY: [(&str, &str, &str); 12] = [
     ("fast_camera_changes", "Fast camera changes", "Troca de câmera rápida"),
     ("fast_doors", "Fast doors", "Portas rápidas"),
     ("instant_text", "Instant text", "Texto instantâneo"),
     ("skip_intro", "Skip the intro", "Pular a introdução"),
     ("classic_save_list", "Classic save list", "Lista de saves clássica"),
     ("skip_victory_reload", "Skip post-battle reload animation", "Pular animação de recarga após a batalha"),
+    ("unlock_all_modes", "Unlock all game modes", "Desbloquear todos os modos"),
     ("unified_boxes", "Unified item boxes", "Baús unificados"),
     ("bigger_inventory", "Bigger inventory (30)", "Inventário maior (30)"),
     ("full_to_box", "Full inventory to the box", "Inventário cheio vai pro baú"),
@@ -443,7 +444,7 @@ const GAMEPLAY: [(&str, &str, &str); 11] = [
 
 /// GAMEPLAY's groups: a title (English, Portuguese) and how many options.
 const GAMEPLAY_CARDS: [(&str, &str, usize); 2] =
-    [("Gameplay", "Jogabilidade", 6), ("Cheats", "Trapaças", 5)];
+    [("Gameplay", "Jogabilidade", 7), ("Cheats", "Trapaças", 5)];
 
 /// Additional rows in the Cheats card use [cheats], unlike the inventory
 /// and save options that retain their original [gameplay] keys.
@@ -610,7 +611,11 @@ impl Settings {
                     .unwrap_or(b.pad)
                     .to_string()
             }),
-            gameplay: std::array::from_fn(|i| enhancement("gameplay", GAMEPLAY[i].0)),
+            gameplay: std::array::from_fn(|i| match GAMEPLAY[i].0 {
+                // Launcher-only options have no in-game settings row to supply the default.
+                key @ "unlock_all_modes" => flag("gameplay", key, false),
+                key => enhancement("gameplay", key),
+            }),
             cheat_flags: std::array::from_fn(|i| enhancement("cheats", CHEAT_FLAGS[i].0)),
             rewards: REWARDS.map(|(key, _)| reward_multiplier(doc, key)),
         }
@@ -1728,8 +1733,8 @@ impl Launcher {
             let ui = &mut cols[0];
             ui.add_space(10.0);
             ui.label(lang.t(
-                "These settings are also in the game's Option menu under Gameplay and Cheats.",
-                "Estes ajustes também estão em Opções, em Jogabilidade e Trapaças.",
+                "Unlock all game modes is available only in the launcher. You can also change the other settings in the game's Option menu.",
+                "Só o inicializador permite desbloquear todos os modos. Os outros ajustes também estão no menu Opções do jogo.",
             ));
             ui.add_space(6.0);
             ui.label(
@@ -2733,6 +2738,24 @@ mod tests {
             assert_eq!(game.gameplay.fast_doors, Some(false));
             s = Settings::load(&doc);
             assert_eq!((s.cheat_flags[ammo], s.gameplay[skip]), (a, v));
+        }
+    }
+
+    #[test]
+    fn unlock_modes_is_opt_in_and_round_trips() {
+        let mut doc: toml_edit::DocumentMut = "[gameplay]\nfast_doors = false".parse().unwrap();
+        let index = GAMEPLAY.iter().position(|x| x.0 == "unlock_all_modes").unwrap();
+        assert!(index < GAMEPLAY_CARDS[0].2);
+        assert_eq!(GAMEPLAY_CARDS.iter().map(|c| c.2).sum::<usize>(), GAMEPLAY.len());
+        let mut s = Settings::load(&doc);
+        assert!(!s.gameplay[index]);
+        for on in [true, false] {
+            s.gameplay[index] = on;
+            s.store(&mut doc);
+            let game: crate::config::Config = toml::from_str(&doc.to_string()).unwrap();
+            assert_eq!(game.gameplay.unlock_all_modes, Some(on));
+            assert_eq!(game.gameplay.fast_doors, Some(false));
+            assert_eq!(Settings::load(&doc).gameplay[index], on);
         }
     }
 

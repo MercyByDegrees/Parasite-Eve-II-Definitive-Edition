@@ -393,6 +393,11 @@ static void _titleUpdateScreenTask(Task* task)
     s32               idleFrames;
     s32               menuRow;
 
+#ifdef PC_PORT
+    extern s32 pc_unlock_game_modes(void);
+    extern s32 pc_title_mode_step(s32 key);
+#endif
+
     // Let the idle fade finish before replacing the title presentation.
     idleFrames       = work->idleFrames + 1;
     work->idleFrames = idleFrames;
@@ -470,6 +475,29 @@ static void _titleUpdateScreenTask(Task* task)
             return;
         }
 
+#ifdef PC_PORT
+        if (work->selection == TITLE_MENU_NEW_GAME && pc_unlock_game_modes()) {
+            s32 key = padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, gPadCancelButtonMask) ? 2 :
+                      padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, gPadConfirmButtonMask | PAD_BUTTON_START) ? 1 :
+                      padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, PAD_BUTTON_UP) ? 3 :
+                      padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, PAD_BUTTON_DOWN) ? 4 : 0;
+            s32 row = pc_title_mode_step(key);
+            if (row != -4) {
+                work->idleFrames = 0;
+                if (row == -3) {
+                    sndEvtRequestScriptStart(SOUND_MENU_CURSOR, 0, 0);
+                } else if (row == -1) {
+                    sndEvtRequestScriptStart(SOUND_MENU_CANCEL, 0, 0);
+                } else if (row >= 0) {
+                    sndEvtRequestScriptStart(SOUND_MENU_CONFIRM, 0, 0);
+                    taskSpawn(TITLE_RESIDENT_TASK_BANK, TITLE_START_SESSION_TASK_SLOT, 0, row);
+                    gDisplayState.control.flags.imageSource = DISPLAY_IMAGE_NONE;
+                    taskCallExit(task);
+                }
+                return;
+            }
+        }
+#endif
         if (padCheckButtons(0, PAD_BUTTON_QUERY_PRESSED, PAD_BUTTON_DOWN) != 0) {
             work->idleFrames = 0;
             work->selection++;

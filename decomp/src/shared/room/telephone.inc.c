@@ -1,3 +1,4 @@
+#include "gameplay/pc_modes.h"
 #include "telephone.h"
 
 #include <psyq/sys/types.h>
@@ -771,7 +772,7 @@ static inline void _telephoneMenuTask(Task* task)
     showStatistics = gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.demoScene == TELEPHONE_STATISTICS_DEMO_SCENE;
     list           = &_gTelephoneMenuList;
     activeControl  = USER_INTERFACE_PANEL_ACTIVE;
-    if (gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.clearCount > 0) {
+    if (PC_HAS_MODE(gMcSaveData[MEMORY_CARD_SAVE_LIVE].state)) {
         showStatistics = activeControl;
     }
     // Before a clear, normal play enters the save dialog directly.

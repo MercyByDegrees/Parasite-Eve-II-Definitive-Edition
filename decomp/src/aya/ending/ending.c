@@ -1,3 +1,4 @@
+#include "gameplay/pc_modes.h"
 #include "ending_private.h"
 
 #include <psyq/sys/types.h>
@@ -202,7 +203,7 @@ static inline s32 _endingUpgradeCost(s32 abilitySlot, s32 previousLevel)
 
     if (gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.gameMode > 0) {
         expCost = (expCost * 4) / 5;
-    } else if (gMcSaveData[MEMORY_CARD_SAVE_LIVE].state.clearCount > 0) {
+    } else if (PC_HAS_MODE(gMcSaveData[MEMORY_CARD_SAVE_LIVE].state)) {
         expCost = (expCost * 2) / 5;
     }
     return expCost;
