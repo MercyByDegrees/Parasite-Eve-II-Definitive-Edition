@@ -8,7 +8,10 @@ The game runs natively on Windows without an emulator and requires both original
 
 <p align="center">
   <a href="https://recomplauncher.com/game/parasite-eve-ii-divergent-evolution"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
-</p>
+
+<a href="https://quiverlauncher.com/apps/parasite-eve-ii-parasite-eve-ii-divergent-evolution">
+  <img src="https://quiverlauncher.com/badges/available-on-quiver.png" alt="Available on Quiver Launcher" height="56" />
+</a></p>
 
 <p align="center">
   <a href="#enhancements">Enhancements</a> &nbsp; · &nbsp;
